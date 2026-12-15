@@ -43,7 +43,9 @@ export const SaludoNavideno = () => (
         </video>
       </div>
 
-      <p className="font-sans text-[#FDE9C8] text-base font-semibold mt-2">Un regalito más 🎁</p>
+      <p className="font-sans text-[#FDE9C8] text-base font-semibold mt-2">
+        Y un regalito más, escucha estas grandes historias 🎁
+      </p>
 
       <iframe
         data-testid="embed-iframe"
