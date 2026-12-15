@@ -1,7 +1,7 @@
 // Página festiva de una sola vez (saludo navideño) — no es parte del sistema
 // de blog_posts, por eso vive suelta en src/pages en vez de src/pages/blog.
 export const SaludoNavideno = () => (
-  <div className="min-h-screen bg-gradient-to-b from-[#7A1F2B] via-[#9A2B3A] to-[#0F3D2E] flex flex-col items-center justify-center px-6 py-16 text-center overflow-hidden relative">
+  <div className="min-h-screen bg-gradient-to-b from-[#7A1F2B] via-[#9A2B3A] to-[#0F3D2E] flex flex-col items-center px-6 py-16 text-center overflow-hidden relative">
     <div className="absolute inset-0 pointer-events-none opacity-20" aria-hidden="true">
       <svg width="100%" height="100%">
         <defs>
@@ -18,7 +18,7 @@ export const SaludoNavideno = () => (
       </svg>
     </div>
 
-    <div className="relative z-10 max-w-2xl w-full flex flex-col items-center gap-6">
+    <div className="relative z-10 max-w-2xl w-full flex-1 flex flex-col items-center justify-center gap-6">
       <span className="text-5xl" aria-hidden="true">
         🎄
       </span>
@@ -45,7 +45,7 @@ export const SaludoNavideno = () => (
 
     </div>
 
-    <p className="relative z-10 font-sans mt-10 text-[#FDE9C8]/70 text-xs font-semibold tracking-wide">
+    <p className="relative z-10 font-sans mt-auto pt-10 text-white/30 text-[11px] font-medium tracking-wide">
       Creado por Bere Martínez - Arte y Diseño
     </p>
   </div>
