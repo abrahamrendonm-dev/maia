@@ -43,6 +43,20 @@ export const SaludoNavideno = () => (
         </video>
       </div>
 
+      <p className="font-sans text-[#FDE9C8] text-base font-semibold mt-2">Un regalito más 🎁</p>
+
+      <iframe
+        data-testid="embed-iframe"
+        style={{ borderRadius: '12px' }}
+        src="https://open.spotify.com/embed/playlist/7ah4dZv1FqjixAhOy56h6O?utm_source=generator&si=889ddb8ee16e4904"
+        width="100%"
+        height="352"
+        frameBorder="0"
+        allowFullScreen
+        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+        loading="lazy"
+        className="w-full"
+      />
     </div>
 
     <p className="relative z-10 font-sans mt-auto pt-10 text-white/30 text-[11px] font-medium tracking-wide">
