@@ -1,5 +1,3 @@
-import { Link } from 'react-router-dom';
-
 // Página festiva de una sola vez (saludo navideño) — no es parte del sistema
 // de blog_posts, por eso vive suelta en src/pages en vez de src/pages/blog.
 export const SaludoNavideno = () => (
@@ -28,7 +26,7 @@ export const SaludoNavideno = () => (
         ¡Feliz Navidad!
       </h1>
       <p className="font-sans text-[#FDE9C8] text-lg max-w-md">
-        Un saludo navideño de parte del equipo de Guardiana de la Vida y MAIA para ti y tu familia.
+        Un saludo navideño de parte de tu escuela Plan de once años.
       </p>
 
       <div className="w-full rounded-3xl overflow-hidden shadow-2xl border-4 border-[#F4C95D] bg-black">
@@ -45,12 +43,10 @@ export const SaludoNavideno = () => (
         </video>
       </div>
 
-      <Link
-        to="/"
-        className="font-sans mt-4 text-[#FDE9C8] text-sm font-semibold underline underline-offset-4"
-      >
-        ← Volver al blog
-      </Link>
     </div>
+
+    <p className="relative z-10 font-sans mt-10 text-[#FDE9C8]/70 text-xs font-semibold tracking-wide">
+      Creado por Bere Martínez - Arte y Diseño
+    </p>
   </div>
 );
