@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
 import { supabaseBlogEditor as supabase } from '../../services/blogEditorSupabaseClient';
 import { BLOG_CHANNEL_LABELS, type BlogChannel } from '../blog/channels';
 
@@ -12,8 +13,14 @@ interface PostRow {
 }
 
 export const BlogEditorList = () => {
+  const navigate = useNavigate();
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    navigate('/blog-editor/login', { replace: true });
+  };
 
   useEffect(() => {
     const cargarPosts = async () => {
@@ -48,6 +55,14 @@ export const BlogEditorList = () => {
             >
               Nuevo post
             </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="flex items-center gap-2 border border-[#8B5E3C]/30 text-[#8B5E3C] px-4 py-2 rounded-xl text-sm font-bold uppercase tracking-wide"
+            >
+              <LogOut size={16} />
+              Cerrar sesión
+            </button>
           </div>
         </div>
 
