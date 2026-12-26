@@ -8,6 +8,7 @@ import { PuntosClave, SenalesAlarma, Referencias } from './ArticleExtras';
 import { PostCard, type PostCardData } from './PostCard';
 import { fetchAuthorNamesByPost } from './fetchAuthorNames';
 import { ShareButtons } from './ShareButtons';
+import { PostFeedback } from './PostFeedback';
 import { Footer } from './Footer';
 
 interface Post {
@@ -242,6 +243,8 @@ export const BlogPostPage = () => {
           <p className="font-sans text-xs font-semibold leading-relaxed text-[#5C6466] m-0">
             Este contenido es informativo y no sustituye la consulta con un profesional de la salud.
           </p>
+
+          <PostFeedback postId={post.id} />
 
           <ShareButtons title={post.title} excerpt={post.excerpt} />
         </article>

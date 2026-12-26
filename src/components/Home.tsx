@@ -324,14 +324,27 @@ export const Home = ({ userId, onOpenBitacora }: HomeProps) => {
             <Calendar className="text-[#7A9482] group-hover:scale-105 transition-transform" />
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#2D3436]">Citas Médicas</span>
           </button>
-          <button className="bg-white border-2 border-[#F5F2ED] p-4 rounded-[1.5rem] flex flex-col items-center gap-2 hover:bg-[#7A9482]/5 transition-all active:scale-95 group">
+          {/* Aún no hay cursos ni sección de bienestar propios en MAIA: mientras
+              tanto, enlazan al blog público (contenido real que ya existe)
+              en vez de quedar como botones sin acción. */}
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-white border-2 border-[#F5F2ED] p-4 rounded-[1.5rem] flex flex-col items-center gap-2 hover:bg-[#7A9482]/5 transition-all active:scale-95 group"
+          >
             <BookOpen className="text-[#7A9482] group-hover:scale-105 transition-transform" />
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#2D3436]">Cursos</span>
-          </button>
-          <button className="bg-white border-2 border-[#F5F2ED] p-4 rounded-[1.5rem] flex flex-col items-center gap-2 hover:bg-[#7A9482]/5 transition-all active:scale-95 group">
+          </a>
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-white border-2 border-[#F5F2ED] p-4 rounded-[1.5rem] flex flex-col items-center gap-2 hover:bg-[#7A9482]/5 transition-all active:scale-95 group"
+          >
             <Heart className="text-[#7A9482] group-hover:scale-105 transition-transform" />
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#2D3436]">Bienestar</span>
-          </button>
+          </a>
         </div>
 
       </div>

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { LogExtraccionModal } from './LogExtraccionModal';
 import { MilkInventoryList } from './MilkInventoryList';
 import { LogCrecimientoModal } from './LogCrecimientoModal';
+import { GrowthChart } from './GrowthChart';
 
 interface Props {
     userId: string;
@@ -21,6 +22,7 @@ export const Bitacora = ({ userId }: Props) => {
     const [showExtraccion, setShowExtraccion] = useState(false);
     const [showCrecimiento, setShowCrecimiento] = useState(false);
     const [showMilkInventory, setShowMilkInventory] = useState(false);
+    const [showGrowthChart, setShowGrowthChart] = useState(false);
     const [milkRefreshToken, setMilkRefreshToken] = useState(0);
 
     const activeChildStorageKey = (targetParentId: string) => `maia_active_child_${targetParentId}`;
@@ -255,11 +257,18 @@ export const Bitacora = ({ userId }: Props) => {
                 </button>
             </div>
 
-            {/* Botón de Emergencia / Ayuda */}
-            <button className="w-full bg-[#8B5E3C] p-5 rounded-[30px] flex items-center justify-center gap-3 shadow-lg shadow-[#8B5E3C]/20">
+            {/* Botón de Emergencia / Ayuda — aún no hay un artículo específico
+                sobre rechazo de la toma, así que enlaza al canal de
+                lactancia del blog en lo que existe contenido dedicado. */}
+            <a
+                href="/bere"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full bg-[#8B5E3C] p-5 rounded-[30px] flex items-center justify-center gap-3 shadow-lg shadow-[#8B5E3C]/20"
+            >
                 <Utensils className="text-white" size={20} />
                 <span className="text-white font-black text-sm uppercase tracking-widest">¿Qué hago si no quiere comer?</span>
-            </button>
+            </a>
 
             {/* SECCIÓN: EXTRACCIONES REGISTRADAS (colapsable) */}
             <div className="bg-white border-2 border-[#F5F2ED] rounded-[30px] overflow-hidden">
@@ -282,6 +291,30 @@ export const Bitacora = ({ userId }: Props) => {
                     </div>
                 )}
             </div>
+
+            {/* SECCIÓN: EVOLUCIÓN DE CRECIMIENTO (colapsable) */}
+            {childId && (
+                <div className="bg-white border-2 border-[#F5F2ED] rounded-[30px] overflow-hidden">
+                    <button
+                        onClick={() => setShowGrowthChart((v) => !v)}
+                        className="w-full p-4 flex items-center justify-between"
+                    >
+                        <div className="flex items-center gap-2">
+                            <Baby size={16} className="text-green-400" />
+                            <span className="font-black text-[#2D3436] text-xs uppercase tracking-widest">Evolución de crecimiento</span>
+                        </div>
+                        <ChevronDown
+                            size={18}
+                            className={`text-[#8B5E3C] transition-transform ${showGrowthChart ? 'rotate-180' : ''}`}
+                        />
+                    </button>
+                    {showGrowthChart && (
+                        <div className="px-4 pb-4">
+                            <GrowthChart key={childId} childId={childId} />
+                        </div>
+                    )}
+                </div>
+            )}
 
             {showExtraccion && parentId && (
                 <LogExtraccionModal
