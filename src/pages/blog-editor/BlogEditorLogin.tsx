@@ -2,17 +2,19 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Mail, Lock, Chrome, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { supabase } from '../../services/supabaseClient';
-import { useAuth } from '../../hooks/useAuth';
+import { supabaseBlogEditor } from '../../services/blogEditorSupabaseClient';
+import { useBlogEditorAuth } from './useBlogEditorAuth';
 
 // Login propio del blog — separado a propósito del de MAIA (AuthForm.tsx):
 // no tiene marca de MAIA ni las opciones de registro mamá/pareja/red de
 // apoyo, solo inicio de sesión. Las cuentas de editor se dan de alta aparte
-// (profiles.role = 'editor' en Supabase), no por auto-registro aquí. Por
-// debajo sigue siendo la misma cuenta de Supabase Auth — RequireEditor es
-// quien decide si esa cuenta tiene permiso de editor o no.
+// (profiles.role = 'editor' en Supabase), no por auto-registro aquí. Usa su
+// propio cliente de Supabase (storageKey distinto) para que la sesión no se
+// comparta con la de MAIA: iniciar sesión aquí no te mete en /maia, ni
+// viceversa, aunque ambos puedan usar la misma cuenta por debajo.
+// RequireEditor es quien decide si esa cuenta tiene permiso de editor o no.
 export const BlogEditorLogin = () => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useBlogEditorAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,7 +27,7 @@ export const BlogEditorLogin = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabaseBlogEditor.auth.signInWithPassword({ email, password });
     if (error) {
       toast.error('No se pudo iniciar sesión', { description: error.message });
     }
@@ -33,7 +35,7 @@ export const BlogEditorLogin = () => {
   };
 
   const handleGoogleLogin = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { error } = await supabaseBlogEditor.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/blog-editor` },
     });

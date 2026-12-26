@@ -5,8 +5,8 @@ import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import LinkExtension from '@tiptap/extension-link';
 import { toast } from 'sonner';
-import { supabase } from '../../services/supabaseClient';
-import { useAuth } from '../../hooks/useAuth';
+import { supabaseBlogEditor as supabase } from '../../services/blogEditorSupabaseClient';
+import { useBlogEditorAuth } from './useBlogEditorAuth';
 import { BLOG_CHANNELS, BLOG_CHANNEL_LABELS, type BlogChannel } from '../blog/channels';
 import { slugify, estimateReadingMinutes } from './postUtils';
 import { uploadBlogMedia } from './uploadBlogMedia';
@@ -22,7 +22,7 @@ interface EditorProfile {
 export const BlogEditorForm = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user } = useBlogEditorAuth();
   const isNew = id === 'new';
 
   const [loadingPost, setLoadingPost] = useState(!isNew);

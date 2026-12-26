@@ -1,4 +1,4 @@
-import { supabase } from '../../services/supabaseClient';
+import { supabaseBlogEditor as supabase } from '../../services/blogEditorSupabaseClient';
 
 export async function uploadBlogMedia(file: File): Promise<string> {
   const ext = file.name.split('.').pop() ?? 'bin';

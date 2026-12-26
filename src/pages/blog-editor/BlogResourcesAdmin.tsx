@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { supabase } from '../../services/supabaseClient';
+import { supabaseBlogEditor as supabase } from '../../services/blogEditorSupabaseClient';
 import { BLOG_CHANNELS, BLOG_CHANNEL_LABELS, type BlogChannel } from '../blog/channels';
 import { uploadBlogMedia } from './uploadBlogMedia';
 

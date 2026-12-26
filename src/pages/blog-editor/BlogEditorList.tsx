@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../../services/supabaseClient';
+import { supabaseBlogEditor as supabase } from '../../services/blogEditorSupabaseClient';
 import { BLOG_CHANNEL_LABELS, type BlogChannel } from '../blog/channels';
 
 interface PostRow {

@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
-import { supabase } from '../../services/supabaseClient';
+import { useBlogEditorAuth } from './useBlogEditorAuth';
+import { supabaseBlogEditor } from '../../services/blogEditorSupabaseClient';
 
 interface RequireEditorProps {
   children: ReactNode;
 }
 
 export const RequireEditor = ({ children }: RequireEditorProps) => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useBlogEditorAuth();
   const [isEditor, setIsEditor] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export const RequireEditor = ({ children }: RequireEditorProps) => {
     let cancelled = false;
     setIsEditor(null);
 
-    supabase
+    supabaseBlogEditor
       .from('profiles')
       .select('role')
       .eq('id', user.id)
