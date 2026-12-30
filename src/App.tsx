@@ -1,5 +1,6 @@
 import { useAuth } from './hooks/useAuth';
 import { Bitacora } from './components/Bitacora';
+import { Budget } from './components/Budget';
 import { AuthForm } from './components/AuthForm';
 import { OnboardingStep1 } from './components/OnboardingStep1';
 import { MotherView } from './components/views/MotherView';
@@ -14,7 +15,7 @@ function App() {
   const { user, loading } = useAuth();
   const [view, setView] = useState<'loading' | 'auth' | 'onboarding' | 'app'>('loading');
   const [userRole, setUserRole] = useState<'mother' | 'partner' | 'support' | 'consultant' | null>(null);
-  const [currentScreen, setCurrentScreen] = useState<'home' | 'bitacora'>('home');
+  const [currentScreen, setCurrentScreen] = useState<'home' | 'bitacora' | 'presupuesto'>('home');
 
   useEffect(() => {
     const syncView = async () => {
@@ -83,14 +84,15 @@ function App() {
     if (!user) return null;
     
     const onOpenBitacora = () => setCurrentScreen('bitacora');
+    const onOpenPresupuesto = () => setCurrentScreen('presupuesto');
 
     switch (userRole) {
       case 'mother':
-        return <MotherView userId={user.id} onOpenBitacora={onOpenBitacora} />;
+        return <MotherView userId={user.id} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />;
       case 'partner':
-        return <PartnerView userId={user.id} onOpenBitacora={onOpenBitacora} />;
+        return <PartnerView userId={user.id} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />;
       case 'support':
-        return <SupportView userId={user.id} onOpenBitacora={onOpenBitacora} />;
+        return <SupportView userId={user.id} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />;
       case 'consultant':
         return <ConsultantDashboard userId={user.id} />;
       default:
@@ -166,7 +168,9 @@ function App() {
 
             {/* Inyección Dinámica del Módulo */}
             <div className="flex-1">
-              {currentScreen === 'home' ? renderProfileView() : <Bitacora userId={user.id} />}
+              {currentScreen === 'home' && renderProfileView()}
+              {currentScreen === 'bitacora' && <Bitacora userId={user.id} />}
+              {currentScreen === 'presupuesto' && <Budget userId={user.id} />}
             </div>
           </div>
         )}

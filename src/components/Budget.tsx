@@ -1,0 +1,561 @@
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../services/supabaseClient';
+import { toast } from 'sonner';
+import {
+    Wallet,
+    PiggyBank,
+    Fuel,
+    ShoppingCart,
+    Receipt,
+    Search,
+    Download,
+    Trash2,
+    Pencil,
+} from 'lucide-react';
+
+interface Props {
+    userId: string;
+}
+
+interface Movement {
+    id: string;
+    tipo: 'compra' | 'gasolina';
+    fecha: string;
+    tienda: string | null;
+    producto: string;
+    categoria: string | null;
+    cantidad: number;
+    unidad: string;
+    precio_unit: number;
+    total: number;
+    km: number | null;
+}
+
+interface FixedExpense {
+    id: string;
+    nombre: string;
+    dia: number;
+    monto: number;
+    cada: number;
+    mes_inicio: string;
+}
+
+interface FixedPayment {
+    fijo_id: string;
+    mes: string;
+    monto: number;
+    fecha: string;
+}
+
+interface Income {
+    quincena: string;
+    monto: number;
+}
+
+const TIENDAS = ['Walmart', 'Bodega Aurrera', "Sam's Club", 'Soriana', 'Chedraui', 'La Comer', 'Costco', 'Mercado', 'Otra'];
+const CATS = ['Despensa', 'Frutas y verduras', 'Carnes', 'Lácteos', 'Limpieza', 'Higiene', 'Bebés y niños', 'Gasolina', 'Otros'];
+
+const money = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n || 0);
+const hoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const difMeses = (a: string, b: string) => (+a.slice(0, 4) * 12 + +a.slice(5)) - (+b.slice(0, 4) * 12 + +b.slice(5));
+
+const TABS = [
+    { id: 'resumen', label: 'Resumen', icon: PiggyBank },
+    { id: 'movimientos', label: 'Movimientos', icon: ShoppingCart },
+    { id: 'fijos', label: 'Fijos', icon: Receipt },
+    { id: 'historial', label: 'Historial', icon: Search },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+
+const emptyMovForm = () => ({
+    tipo: 'compra' as 'compra' | 'gasolina',
+    fecha: hoy(),
+    tienda: TIENDAS[0],
+    producto: '',
+    categoria: CATS[0],
+    cantidad: '1',
+    unidad: 'pza',
+    precio_unit: '',
+    total: '',
+    km: '',
+});
+
+const emptyFijoForm = () => ({
+    id: '',
+    nombre: '',
+    dia: '1',
+    monto: '',
+    cada: '1',
+    mes_inicio: hoy().slice(0, 7),
+});
+
+export const Budget = ({ userId }: Props) => {
+    const [parentId, setParentId] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [tab, setTab] = useState<TabId>('resumen');
+
+    const [movements, setMovements] = useState<Movement[]>([]);
+    const [fixed, setFixed] = useState<FixedExpense[]>([]);
+    const [payments, setPayments] = useState<FixedPayment[]>([]);
+    const [income, setIncome] = useState<Income[]>([]);
+
+    const [mes, setMes] = useState(hoy().slice(0, 7));
+    const [mitad, setMitad] = useState<'1' | '2'>(+hoy().slice(8) <= 15 ? '1' : '2');
+
+    const [movForm, setMovForm] = useState(emptyMovForm());
+    const [savingMov, setSavingMov] = useState(false);
+    const [ingresoInput, setIngresoInput] = useState('');
+    const [savingIngreso, setSavingIngreso] = useState(false);
+
+    const [fijoForm, setFijoForm] = useState(emptyFijoForm());
+    const [savingFijo, setSavingFijo] = useState(false);
+
+    const [buscar, setBuscar] = useState('');
+
+    useEffect(() => {
+        const init = async () => {
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('linked_mother_id')
+                .eq('id', userId)
+                .maybeSingle();
+            setParentId(profile?.linked_mother_id || userId);
+        };
+        init();
+    }, [userId]);
+
+    const cargar = async () => {
+        if (!parentId) return;
+        setLoading(true);
+        const [movs, fijos, pagos, ingresos] = await Promise.all([
+            supabase.from('budget_movements').select('*').eq('parent_id', parentId).order('fecha', { ascending: false }),
+            supabase.from('budget_fixed_expenses').select('*').eq('parent_id', parentId).order('dia', { ascending: true }),
+            supabase.from('budget_fixed_payments').select('*, budget_fixed_expenses!inner(parent_id)').eq('budget_fixed_expenses.parent_id', parentId),
+            supabase.from('budget_income').select('*').eq('parent_id', parentId),
+        ]);
+        setMovements(movs.data || []);
+        setFixed(fijos.data || []);
+        setPayments(pagos.data || []);
+        setIncome(ingresos.data || []);
+        setLoading(false);
+    };
+
+    useEffect(() => { cargar(); }, [parentId]);
+
+    const key = `${mes}-${mitad}`;
+    const enQ = (fecha: string) => fecha.startsWith(mes) && (mitad === '1') === (+fecha.slice(8, 10) <= 15);
+
+    const movsQ = useMemo(() => movements.filter((m) => enQ(m.fecha)), [movements, mes, mitad]);
+    const fijosQ = useMemo(
+        () =>
+            fixed
+                .filter((f) => { const d = difMeses(mes, f.mes_inicio); return d >= 0 && d % f.cada === 0 && (mitad === '1') === (f.dia <= 15); })
+                .map((f) => ({ ...f, pago: payments.find((p) => p.fijo_id === f.id && p.mes === mes) })),
+        [fixed, payments, mes, mitad],
+    );
+
+    useEffect(() => {
+        const ing = income.find((i) => i.quincena === key);
+        const prev = income.filter((i) => i.quincena < key).sort((a, b) => b.quincena.localeCompare(a.quincena))[0];
+        setIngresoInput(ing ? String(ing.monto) : prev ? String(prev.monto) : '');
+    }, [key, income]);
+
+    const ingresoActual = income.find((i) => i.quincena === key)?.monto ?? 0;
+    const variable = movsQ.reduce((s, m) => s + m.total, 0);
+    const pagado = fijosQ.reduce((s, f) => s + (f.pago?.monto ?? 0), 0);
+    const pendiente = fijosQ.reduce((s, f) => s + (f.pago ? 0 : f.monto), 0);
+    const libre = ingresoActual - variable - pagado - pendiente;
+
+    const porCategoria = useMemo(() => {
+        const cat: Record<string, number> = {};
+        movsQ.forEach((m) => { const c = m.categoria || 'Otros'; cat[c] = (cat[c] || 0) + m.total; });
+        if (pagado) cat['Gastos fijos'] = pagado;
+        return Object.entries(cat).sort((a, b) => b[1] - a[1]);
+    }, [movsQ, pagado]);
+
+    const guardarIngreso = async () => {
+        if (!parentId) return;
+        setSavingIngreso(true);
+        const { error } = await supabase.from('budget_income').upsert({ parent_id: parentId, quincena: key, monto: Number(ingresoInput) || 0 });
+        setSavingIngreso(false);
+        if (error) { toast.error('No se pudo guardar el ingreso', { description: error.message }); return; }
+        toast.success('Ingreso guardado');
+        await cargar();
+    };
+
+    const onMovFormChange = (patch: Partial<ReturnType<typeof emptyMovForm>>) => {
+        setMovForm((prev) => {
+            const next = { ...prev, ...patch };
+            if ('cantidad' in patch || 'precio_unit' in patch) {
+                next.total = ((Number(next.cantidad) || 0) * (Number(next.precio_unit) || 0)).toFixed(2);
+            }
+            return next;
+        });
+    };
+
+    const guardarMovimiento = async () => {
+        if (!parentId) return;
+        if (!movForm.producto.trim()) { toast.error('Falta el nombre del producto'); return; }
+        setSavingMov(true);
+        const { error } = await supabase.from('budget_movements').insert({
+            parent_id: parentId,
+            created_by: userId,
+            tipo: movForm.tipo,
+            fecha: movForm.fecha,
+            tienda: movForm.tienda,
+            producto: movForm.producto.trim(),
+            categoria: movForm.categoria,
+            cantidad: Number(movForm.cantidad) || 1,
+            unidad: movForm.unidad,
+            precio_unit: Number(movForm.precio_unit) || 0,
+            total: Number(movForm.total) || 0,
+            km: movForm.km ? Number(movForm.km) : null,
+        });
+        setSavingMov(false);
+        if (error) { toast.error('No se pudo guardar', { description: error.message }); return; }
+        setMes(movForm.fecha.slice(0, 7));
+        setMitad(+movForm.fecha.slice(8, 10) <= 15 ? '1' : '2');
+        setMovForm({ ...emptyMovForm(), fecha: movForm.fecha, tipo: movForm.tipo });
+        toast.success(movForm.tipo === 'gasolina' ? 'Carga de gasolina guardada' : 'Compra guardada');
+        await cargar();
+    };
+
+    const borrarMovimiento = async (id: string) => {
+        if (!confirm('¿Borrar esta partida?')) return;
+        const { error } = await supabase.from('budget_movements').delete().eq('id', id);
+        if (error) { toast.error('No se pudo borrar', { description: error.message }); return; }
+        await cargar();
+    };
+
+    const marcarPago = async (fijo: FixedExpense & { pago?: FixedPayment }, monto: number, pagado: boolean) => {
+        if (pagado) {
+            const { error } = await supabase.from('budget_fixed_payments').upsert({ fijo_id: fijo.id, mes, monto, fecha: hoy() });
+            if (error) { toast.error('No se pudo marcar como pagado', { description: error.message }); return; }
+        } else {
+            const { error } = await supabase.from('budget_fixed_payments').delete().eq('fijo_id', fijo.id).eq('mes', mes);
+            if (error) { toast.error('No se pudo desmarcar', { description: error.message }); return; }
+        }
+        await cargar();
+    };
+
+    const guardarFijo = async () => {
+        if (!parentId) return;
+        if (!fijoForm.nombre.trim()) { toast.error('Falta el nombre'); return; }
+        setSavingFijo(true);
+        const payload = {
+            parent_id: parentId,
+            nombre: fijoForm.nombre.trim(),
+            dia: Math.max(1, Math.min(31, Number(fijoForm.dia) || 1)),
+            monto: Number(fijoForm.monto) || 0,
+            cada: Number(fijoForm.cada) === 2 ? 2 : 1,
+            mes_inicio: /^\d{4}-\d{2}$/.test(fijoForm.mes_inicio) ? fijoForm.mes_inicio : hoy().slice(0, 7),
+        };
+        const { error } = fijoForm.id
+            ? await supabase.from('budget_fixed_expenses').update(payload).eq('id', fijoForm.id)
+            : await supabase.from('budget_fixed_expenses').insert(payload);
+        setSavingFijo(false);
+        if (error) { toast.error('No se pudo guardar', { description: error.message }); return; }
+        setFijoForm(emptyFijoForm());
+        toast.success('Gasto fijo guardado');
+        await cargar();
+    };
+
+    const editarFijo = (f: FixedExpense) => {
+        setFijoForm({ id: f.id, nombre: f.nombre, dia: String(f.dia), monto: String(f.monto), cada: String(f.cada), mes_inicio: f.mes_inicio });
+    };
+
+    const borrarFijo = async (id: string) => {
+        if (!confirm('¿Borrar este gasto fijo y su historial de pagos?')) return;
+        const { error } = await supabase.from('budget_fixed_expenses').delete().eq('id', id);
+        if (error) { toast.error('No se pudo borrar', { description: error.message }); return; }
+        await cargar();
+    };
+
+    const historial = useMemo(() => {
+        const t = buscar.toLowerCase();
+        return movements.filter((m) => (t ? `${m.producto} ${m.tienda ?? ''} ${m.categoria ?? ''}`.toLowerCase().includes(t) : enQ(m.fecha))).slice(0, 300);
+    }, [movements, buscar, mes, mitad]);
+
+    const descargarCSV = () => {
+        const k: (keyof Movement)[] = ['fecha', 'tipo', 'tienda', 'producto', 'categoria', 'cantidad', 'unidad', 'precio_unit', 'total', 'km'];
+        const celda = (v: unknown) => { let s = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+        const csv = [k.join(','), ...movements.map((m) => k.map((c) => celda(m[c])).join(','))].join('\r\n');
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), download: 'presupuesto.csv' });
+        a.click();
+        URL.revokeObjectURL(a.href);
+    };
+
+    if (!parentId || loading) {
+        return <p className="text-xs text-[#8B5E3C]/60 font-medium text-center py-10 animate-pulse">Cargando presupuesto...</p>;
+    }
+
+    return (
+        <div className="space-y-5 animate-in fade-in duration-500">
+            <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-[#F5F2ED] rounded-2xl flex items-center justify-center text-[#7A9482]">
+                    <Wallet size={24} />
+                </div>
+                <div>
+                    <h2 className="font-black text-[#2D3436] text-lg leading-tight">Presupuesto familiar</h2>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#8B5E3C]/60">Quincena {mes}-{mitad}</p>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Mes</span>
+                    <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-full mt-1 bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm text-[#2D3436]" />
+                </label>
+                <label className="block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Quincena</span>
+                    <select value={mitad} onChange={(e) => setMitad(e.target.value as '1' | '2')} className="w-full mt-1 bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm text-[#2D3436]">
+                        <option value="1">Del 1 al 15</option>
+                        <option value="2">Del 16 a fin de mes</option>
+                    </select>
+                </label>
+            </div>
+
+            <nav className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                {TABS.map(({ id, label, icon: Icon }) => (
+                    <button
+                        key={id}
+                        onClick={() => setTab(id)}
+                        className={`px-4 py-2 text-xs font-bold rounded-2xl border-2 shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${tab === id ? 'bg-[#7A9482] text-white border-[#7A9482]' : 'bg-white text-[#2D3436] border-[#F5F2ED]'}`}
+                    >
+                        <Icon size={14} /> {label}
+                    </button>
+                ))}
+            </nav>
+
+            {tab === 'resumen' && (
+                <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                        {[
+                            ['Ingreso', ingresoActual],
+                            ['Gastado', variable + pagado],
+                            ['Fijos pendientes', pendiente],
+                            ['Disponible', libre],
+                        ].map(([t, v]) => (
+                            <div key={t as string} className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{t}</p>
+                                <p className={`text-lg font-black ${(v as number) < 0 ? 'text-red-500' : 'text-[#2D3436]'}`}>{money(v as number)}</p>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Ingreso de esta quincena</p>
+                        <div className="flex gap-2">
+                            <input type="number" step="0.01" min="0" value={ingresoInput} onChange={(e) => setIngresoInput(e.target.value)} className="flex-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            <button onClick={guardarIngreso} disabled={savingIngreso} className="bg-[#7A9482] text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">Guardar</button>
+                        </div>
+                    </div>
+
+                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C] mb-2">Gasto por categoría</p>
+                        {porCategoria.length === 0 ? (
+                            <p className="text-xs text-[#8B5E3C]/60">Sin gastos en esta quincena.</p>
+                        ) : (
+                            <div className="space-y-1.5">
+                                {porCategoria.map(([c, v]) => (
+                                    <div key={c} className="flex justify-between text-sm">
+                                        <span className="text-[#2D3436] font-medium">{c}</span>
+                                        <span className="font-bold text-[#2D3436]">{money(v)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {tab === 'movimientos' && (
+                <div className="space-y-4">
+                    <div className="flex gap-2">
+                        <button onClick={() => onMovFormChange({ tipo: 'compra', categoria: CATS[0], unidad: 'pza' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'compra' ? 'bg-[#7A9482] text-white' : 'bg-white border-2 border-[#F5F2ED] text-[#2D3436]'}`}>
+                            <ShoppingCart size={14} /> Compra
+                        </button>
+                        <button onClick={() => onMovFormChange({ tipo: 'gasolina', producto: 'Gasolina', categoria: 'Gasolina', unidad: 'l' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'gasolina' ? 'bg-[#7A9482] text-white' : 'bg-white border-2 border-[#F5F2ED] text-[#2D3436]'}`}>
+                            <Fuel size={14} /> Gasolina
+                        </button>
+                    </div>
+
+                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Fecha</span>
+                                <input type="date" value={movForm.fecha} onChange={(e) => onMovFormChange({ fecha: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{movForm.tipo === 'gasolina' ? 'Gasolinera' : 'Tienda'}</span>
+                                {movForm.tipo === 'gasolina' ? (
+                                    <input value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                ) : (
+                                    <select value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                        {TIENDAS.map((t) => <option key={t} value={t}>{t}</option>)}
+                                    </select>
+                                )}
+                            </label>
+                        </div>
+
+                        {movForm.tipo === 'compra' && (
+                            <>
+                                <label className="block">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Producto</span>
+                                    <input value={movForm.producto} onChange={(e) => onMovFormChange({ producto: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                </label>
+                                <label className="block">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Categoría</span>
+                                    <select value={movForm.categoria} onChange={(e) => onMovFormChange({ categoria: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                        {CATS.map((c) => <option key={c} value={c}>{c}</option>)}
+                                    </select>
+                                </label>
+                            </>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{movForm.tipo === 'gasolina' ? 'Litros' : 'Cantidad'}</span>
+                                <input type="number" step="0.001" min="0" value={movForm.cantidad} onChange={(e) => onMovFormChange({ cantidad: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Precio unitario</span>
+                                <input type="number" step="0.01" min="0" value={movForm.precio_unit} onChange={(e) => onMovFormChange({ precio_unit: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                        </div>
+
+                        {movForm.tipo === 'gasolina' && (
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Kilometraje (opcional)</span>
+                                <input type="number" min="0" value={movForm.km} onChange={(e) => onMovFormChange({ km: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                        )}
+
+                        <label className="block">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Total</span>
+                            <input type="number" step="0.01" value={movForm.total} onChange={(e) => setMovForm((p) => ({ ...p, total: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm font-bold" />
+                        </label>
+
+                        <button onClick={guardarMovimiento} disabled={savingMov} className="w-full bg-[#7A9482] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
+                            {savingMov ? 'Guardando...' : movForm.tipo === 'gasolina' ? 'Guardar carga' : 'Guardar compra'}
+                        </button>
+                    </div>
+
+                    <div className="space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Últimos movimientos de esta quincena</p>
+                        {movsQ.length === 0 && <p className="text-xs text-[#8B5E3C]/60">Sin movimientos todavía.</p>}
+                        {movsQ.slice(0, 20).map((m) => (
+                            <div key={m.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                                <div>
+                                    <p className="text-sm font-bold text-[#2D3436]">{m.producto}</p>
+                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.categoria}</p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className="font-bold text-sm text-[#2D3436]">{money(m.total)}</span>
+                                    <button onClick={() => borrarMovimiento(m.id)} aria-label="Borrar" className="text-[#8B5E3C]/50 hover:text-red-500"><Trash2 size={16} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {tab === 'fijos' && (
+                <div className="space-y-4">
+                    <div className="space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Pagos de la quincena</p>
+                        {fijosQ.length === 0 && <p className="text-xs text-[#8B5E3C]/60">No hay gastos fijos en esta quincena.</p>}
+                        {fijosQ.map((f) => (
+                            <div key={f.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-sm font-bold text-[#2D3436]">{f.nombre}</p>
+                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">Día {f.dia} · {money(f.pago?.monto ?? f.monto)}</p>
+                                </div>
+                                <label className="flex items-center gap-2 text-xs font-bold text-[#2D3436]">
+                                    <input type="checkbox" checked={!!f.pago} onChange={(e) => marcarPago(f, f.pago?.monto ?? f.monto, e.target.checked)} />
+                                    Pagado
+                                </label>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{fijoForm.id ? 'Editar gasto fijo' : 'Agregar gasto fijo'}</p>
+                        <label className="block">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Nombre</span>
+                            <input value={fijoForm.nombre} onChange={(e) => setFijoForm((p) => ({ ...p, nombre: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                        </label>
+                        <div className="grid grid-cols-2 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Día de pago</span>
+                                <input type="number" min="1" max="31" value={fijoForm.dia} onChange={(e) => setFijoForm((p) => ({ ...p, dia: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Monto</span>
+                                <input type="number" step="0.01" min="0" value={fijoForm.monto} onChange={(e) => setFijoForm((p) => ({ ...p, monto: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Frecuencia</span>
+                                <select value={fijoForm.cada} onChange={(e) => setFijoForm((p) => ({ ...p, cada: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                    <option value="1">Mensual</option>
+                                    <option value="2">Bimestral</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Primer mes</span>
+                                <input type="month" value={fijoForm.mes_inicio} onChange={(e) => setFijoForm((p) => ({ ...p, mes_inicio: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            </label>
+                        </div>
+                        <div className="flex gap-2">
+                            <button onClick={guardarFijo} disabled={savingFijo} className="flex-1 bg-[#7A9482] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
+                                {savingFijo ? 'Guardando...' : 'Guardar gasto fijo'}
+                            </button>
+                            {fijoForm.id && (
+                                <button onClick={() => setFijoForm(emptyFijoForm())} className="px-4 rounded-xl border-2 border-[#F5F2ED] text-xs font-black uppercase tracking-wider text-[#8B5E3C]">Cancelar</button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Todos los gastos fijos</p>
+                        {fixed.map((f) => (
+                            <div key={f.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                                <div>
+                                    <p className="text-sm font-bold text-[#2D3436]">{f.nombre}</p>
+                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">día {f.dia} · {f.cada === 2 ? 'bimestral' : 'mensual'} · {money(f.monto)}</p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button onClick={() => editarFijo(f)} aria-label="Editar" className="text-[#8B5E3C]/60 hover:text-[#7A9482]"><Pencil size={16} /></button>
+                                    <button onClick={() => borrarFijo(f.id)} aria-label="Borrar" className="text-[#8B5E3C]/50 hover:text-red-500"><Trash2 size={16} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {tab === 'historial' && (
+                <div className="space-y-3">
+                    <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar producto, tienda o categoría" className="w-full bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                    <div className="space-y-2">
+                        {historial.length === 0 && <p className="text-xs text-[#8B5E3C]/60">Sin resultados.</p>}
+                        {historial.map((m) => (
+                            <div key={m.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                                <div>
+                                    <p className="text-sm font-bold text-[#2D3436]">{m.producto}</p>
+                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.cantidad} {m.unidad}</p>
+                                </div>
+                                <span className="font-bold text-sm text-[#2D3436]">{money(m.total)}</span>
+                            </div>
+                        ))}
+                    </div>
+                    <button onClick={descargarCSV} className="w-full flex items-center justify-center gap-2 bg-white border-2 border-[#F5F2ED] py-3 rounded-xl text-xs font-black uppercase tracking-wider text-[#2D3436]">
+                        <Download size={14} /> Descargar todo (CSV)
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+};

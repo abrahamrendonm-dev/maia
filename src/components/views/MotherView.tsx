@@ -7,9 +7,10 @@ import { FormularioEtapaMama } from '../onboarding/FormularioEtapaMama';
 interface ViewProps {
   userId: string;
   onOpenBitacora?: () => void;
+  onOpenPresupuesto?: () => void;
 }
 
-export const MotherView = ({ userId, onOpenBitacora }: ViewProps) => {
+export const MotherView = ({ userId, onOpenBitacora, onOpenPresupuesto }: ViewProps) => {
   const [step, setStep] = useState<'loading' | 'datos_personales' | 'etapa' | 'home'>('loading');
 
   const evaluarFlujoRegistro = async () => {
@@ -59,7 +60,7 @@ export const MotherView = ({ userId, onOpenBitacora }: ViewProps) => {
     case 'home':
       return (
         <div className="space-y-6 animate-in fade-in duration-500">
-          <Home userId={userId} onOpenBitacora={onOpenBitacora} />
+          <Home userId={userId} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />
         </div>
       );
   }

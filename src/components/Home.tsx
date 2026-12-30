@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
-import { Sparkles, Calendar, ClipboardList, BookOpen, Heart, Share2, Users, NotebookPen, Plus, Baby, Stethoscope } from 'lucide-react';
+import { Sparkles, Calendar, ClipboardList, BookOpen, Heart, Share2, Users, NotebookPen, Plus, Baby, Stethoscope, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { AddChildModal } from './AddChildModal';
 import { MiAsesora } from './consultant/MiAsesora';
@@ -10,13 +10,14 @@ import { CitasMedicasModal } from './CitasMedicasModal';
 interface HomeProps {
   userId: string;
   onOpenBitacora?: () => void;
+  onOpenPresupuesto?: () => void;
 }
 
 const PRENATAL_CHIPS = ['Ultrasonido', 'Control de crecimiento fetal', 'Análisis', 'Otro'];
 const POSPARTO_MAMA_CHIPS = ['Control posparto', 'Análisis', 'Otro'];
 const BEBE_CHIPS = ['Pediatra', 'Vacuna', 'Control de peso', 'Otro'];
 
-export const Home = ({ userId, onOpenBitacora }: HomeProps) => {
+export const Home = ({ userId, onOpenBitacora, onOpenPresupuesto }: HomeProps) => {
   const [loading, setLoading] = useState(true);
   const [pregnancy, setPregnancy] = useState<any>(null);
   const [weeks, setWeeks] = useState({ total: 0, days: 0 });
@@ -308,6 +309,16 @@ export const Home = ({ userId, onOpenBitacora }: HomeProps) => {
           </button>
         )}
 
+        {/* Acceso directo al Presupuesto familiar */}
+        {onOpenPresupuesto && (
+          <button
+            onClick={onOpenPresupuesto}
+            className="w-full bg-white border-2 border-[#8B5E3C]/20 text-[#8B5E3C] p-4 rounded-[1.5rem] flex items-center justify-center gap-2 font-black text-xs uppercase tracking-widest hover:bg-[#8B5E3C]/5 active:scale-95 transition-all"
+          >
+            <Wallet size={18} /> Ir a mi Presupuesto
+          </button>
+        )}
+
         {/* Cuadrícula de Acciones de la Aplicación */}
         <div className="grid grid-cols-2 gap-3">
           <button
@@ -387,6 +398,15 @@ export const Home = ({ userId, onOpenBitacora }: HomeProps) => {
           className="w-full max-w-xs bg-[#7A9482] text-white p-4 rounded-[1.5rem] flex items-center justify-center gap-2 font-black text-xs uppercase tracking-widest shadow-md hover:bg-[#7A9482]/90 active:scale-95 transition-all"
         >
           <NotebookPen size={18} /> Ir a mi Bitácora
+        </button>
+      )}
+
+      {onOpenPresupuesto && (
+        <button
+          onClick={onOpenPresupuesto}
+          className="w-full max-w-xs bg-white border-2 border-[#8B5E3C]/20 text-[#8B5E3C] p-4 rounded-[1.5rem] flex items-center justify-center gap-2 font-black text-xs uppercase tracking-widest hover:bg-[#8B5E3C]/5 active:scale-95 transition-all"
+        >
+          <Wallet size={18} /> Ir a mi Presupuesto
         </button>
       )}
 
