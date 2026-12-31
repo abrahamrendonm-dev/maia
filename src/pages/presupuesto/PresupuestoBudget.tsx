@@ -108,6 +108,24 @@ const emptyFijoForm = () => ({
     mes_inicio: hoy().slice(0, 7),
 });
 
+// Barra horizontal a mano, mismo criterio que el Sparkline de GrowthChart:
+// sin librería de charting, una sola serie por valor y el monto exacto
+// siempre visible como texto (no depende de hover para leerse).
+const BarRow = ({ label, value, max }: { label: string; value: number; max: number }) => {
+    const pct = max > 0 && value > 0 ? Math.max((value / max) * 100, 3) : 0;
+    return (
+        <div className="space-y-1">
+            <div className="flex justify-between gap-2 text-sm">
+                <span className="text-[#17231d] font-medium truncate">{label}</span>
+                <span className="font-bold text-[#17231d] shrink-0">{money(value)}</span>
+            </div>
+            <div className="h-2 rounded-full bg-[#f4f6f3] overflow-hidden">
+                <div className="h-full rounded-full bg-[#14664a]" style={{ width: `${pct}%` }} />
+            </div>
+        </div>
+    );
+};
+
 export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<TabId>('resumen');
@@ -213,6 +231,12 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
         if (pagado) cat['Gastos fijos'] = pagado;
         return Object.entries(cat).sort((a, b) => b[1] - a[1]);
     }, [movsQ, pagado]);
+
+    const porTienda = useMemo(() => {
+        const t: Record<string, number> = {};
+        movsQ.forEach((m) => { const k = m.tienda || 'Sin tienda'; t[k] = (t[k] || 0) + m.total; });
+        return Object.entries(t).sort((a, b) => b[1] - a[1]);
+    }, [movsQ]);
 
     const guardarIngreso = async () => {
         setSavingIngreso(true);
@@ -390,16 +414,26 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                     </div>
 
                     <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63] mb-2">Gasto por categoría</p>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63] mb-3">Gasto por categoría</p>
                         {porCategoria.length === 0 ? (
                             <p className="text-xs text-[#5d6b63]/70">Sin gastos en esta quincena.</p>
                         ) : (
-                            <div className="space-y-1.5">
+                            <div className="space-y-3">
                                 {porCategoria.map(([c, v]) => (
-                                    <div key={c} className="flex justify-between text-sm">
-                                        <span className="text-[#17231d] font-medium">{c}</span>
-                                        <span className="font-bold text-[#17231d]">{money(v)}</span>
-                                    </div>
+                                    <BarRow key={c} label={c} value={v} max={porCategoria[0][1]} />
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63] mb-3">Gasto por tienda</p>
+                        {porTienda.length === 0 ? (
+                            <p className="text-xs text-[#5d6b63]/70">Sin gastos en esta quincena.</p>
+                        ) : (
+                            <div className="space-y-3">
+                                {porTienda.map(([t, v]) => (
+                                    <BarRow key={t} label={t} value={v} max={porTienda[0][1]} />
                                 ))}
                             </div>
                         )}
