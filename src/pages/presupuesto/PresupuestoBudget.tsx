@@ -62,6 +62,12 @@ interface CustomOption {
     nombre: string;
 }
 
+interface AccountCheck {
+    quincena: string;
+    cuenta: string;
+    monto: number;
+}
+
 const TIENDAS = ['Walmart', 'Bodega Aurrera', "Sam's Club", 'Soriana', 'Chedraui', 'La Comer', 'Costco', 'Mercado', 'Otra'];
 const CATS = ['Despensa', 'Frutas y verduras', 'Carnes', 'Lácteos', 'Limpieza', 'Higiene', 'Bebés y niños', 'Gasolina', 'Salidas familiares', 'Fugas', 'Regalos', 'Vestimenta', 'Otros'];
 const UNIDADES = ['pza', 'kg', 'g', 'l', 'ml', 'paquete'];
@@ -143,6 +149,10 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     const [nuevaCuenta, setNuevaCuenta] = useState('');
     const [savingCatalogo, setSavingCatalogo] = useState(false);
 
+    const [accountChecks, setAccountChecks] = useState<AccountCheck[]>([]);
+    const [corte, setCorte] = useState<Record<string, string>>({});
+    const [savingCorte, setSavingCorte] = useState(false);
+
     const [mes, setMes] = useState(hoy().slice(0, 7));
     const [mitad, setMitad] = useState<'1' | '2'>(+hoy().slice(8) <= 15 ? '1' : '2');
 
@@ -158,18 +168,20 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
 
     const cargar = async () => {
         setLoading(true);
-        const [movs, fijos, pagos, ingresos, opciones] = await Promise.all([
+        const [movs, fijos, pagos, ingresos, opciones, cortes] = await Promise.all([
             supabasePresupuesto.from('budget_movements').select('*').eq('owner_id', ownerId).order('fecha', { ascending: false }),
             supabasePresupuesto.from('budget_fixed_expenses').select('*').eq('owner_id', ownerId).order('dia', { ascending: true }),
             supabasePresupuesto.from('budget_fixed_payments').select('*, budget_fixed_expenses!inner(owner_id)').eq('budget_fixed_expenses.owner_id', ownerId),
             supabasePresupuesto.from('budget_income').select('*').eq('owner_id', ownerId),
             supabasePresupuesto.from('budget_custom_options').select('*').eq('owner_id', ownerId).order('nombre', { ascending: true }),
+            supabasePresupuesto.from('budget_account_checks').select('*').eq('owner_id', ownerId),
         ]);
         setMovements(movs.data || []);
         setFixed(fijos.data || []);
         setPayments(pagos.data || []);
         setIncome(ingresos.data || []);
         setCustomOptions(opciones.data || []);
+        setAccountChecks(cortes.data || []);
         setLoading(false);
     };
 
@@ -230,11 +242,39 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
         setIngresoInput(ing ? String(ing.monto) : prev ? String(prev.monto) : '');
     }, [key, income]);
 
+    const cuentasParaCorte = useMemo(() => cuentasDisponibles.slice(0, -1), [cuentasDisponibles]);
+
+    useEffect(() => {
+        const deEstaQuincena = accountChecks.filter((c) => c.quincena === key);
+        const mapa: Record<string, string> = {};
+        cuentasParaCorte.forEach((c) => {
+            const registrado = deEstaQuincena.find((x) => x.cuenta === c);
+            mapa[c] = registrado ? String(registrado.monto) : '';
+        });
+        setCorte(mapa);
+    }, [key, accountChecks, cuentasParaCorte]);
+
     const ingresoActual = income.find((i) => i.quincena === key)?.monto ?? 0;
     const variable = movsQ.reduce((s, m) => s + m.total, 0);
     const pagado = fijosQ.reduce((s, f) => s + (f.pago?.monto ?? 0), 0);
     const pendiente = fijosQ.reduce((s, f) => s + (f.pago ? 0 : f.monto), 0);
     const libre = ingresoActual - variable - pagado - pendiente;
+
+    const totalContado = useMemo(
+        () => cuentasParaCorte.reduce((s, c) => s + (Number(corte[c]) || 0), 0),
+        [corte, cuentasParaCorte],
+    );
+    const diferenciaCorte = totalContado - libre;
+
+    const guardarCorte = async () => {
+        setSavingCorte(true);
+        const filas = cuentasParaCorte.map((c) => ({ owner_id: ownerId, quincena: key, cuenta: c, monto: Number(corte[c]) || 0 }));
+        const { error } = await supabasePresupuesto.from('budget_account_checks').upsert(filas);
+        setSavingCorte(false);
+        if (error) { toast.error('No se pudo guardar el conteo', { description: error.message }); return; }
+        toast.success('Conteo guardado');
+        await cargar();
+    };
 
     const porCategoria = useMemo(() => {
         const cat: Record<string, number> = {};
@@ -429,6 +469,52 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             <input type="text" inputMode="decimal" value={ingresoInput} onChange={(e) => setIngresoInput(limpiarMonto(e.target.value))} className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             <button onClick={guardarIngreso} disabled={savingIngreso} className="bg-[#14664a] text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">Guardar</button>
                         </div>
+                    </div>
+
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">¿Dónde está lo disponible?</p>
+                            <p className="text-[11px] text-[#5d6b63]/70 leading-relaxed mt-0.5">
+                                Cuenta cuánto hay de verdad en cada cuenta y compáralo contra el disponible calculado ({money(libre)}).
+                            </p>
+                        </div>
+                        {cuentasParaCorte.map((c) => (
+                            <div key={c} className="flex items-center gap-2">
+                                <span className="flex-1 text-sm font-medium text-[#17231d]">{c}</span>
+                                <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={corte[c] ?? ''}
+                                    onChange={(e) => setCorte((p) => ({ ...p, [c]: limpiarMonto(e.target.value) }))}
+                                    placeholder="0.00"
+                                    className="w-28 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm text-right"
+                                />
+                            </div>
+                        ))}
+                        <button onClick={guardarCorte} disabled={savingCorte} className="w-full bg-[#14664a] text-white py-2.5 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                            {savingCorte ? 'Guardando...' : 'Guardar conteo'}
+                        </button>
+                        <div className="pt-2 border-t border-[#f4f6f3] space-y-1">
+                            <div className="flex justify-between text-sm">
+                                <span className="text-[#5d6b63] font-medium">Contado</span>
+                                <span className="font-bold text-[#17231d]">{money(totalContado)}</span>
+                            </div>
+                            <div className="flex justify-between text-sm">
+                                <span className="text-[#5d6b63] font-medium">Disponible calculado</span>
+                                <span className="font-bold text-[#17231d]">{money(libre)}</span>
+                            </div>
+                            <div className={`flex justify-between text-sm font-black ${diferenciaCorte !== 0 ? 'text-red-500' : 'text-[#14664a]'}`}>
+                                <span>Diferencia</span>
+                                <span>{money(diferenciaCorte)}</span>
+                            </div>
+                        </div>
+                        {diferenciaCorte !== 0 && (
+                            <p className="text-[11px] text-red-500 leading-relaxed">
+                                {diferenciaCorte < 0
+                                    ? 'Falta dinero: lo contado es menor a lo que debería haber. Revisa si hay un gasto sin registrar.'
+                                    : 'Sobra dinero contado respecto a lo calculado: revisa si falta registrar un ingreso.'}
+                            </p>
+                        )}
                     </div>
 
                     <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
