@@ -55,10 +55,19 @@ interface Income {
 
 const TIENDAS = ['Walmart', 'Bodega Aurrera', "Sam's Club", 'Soriana', 'Chedraui', 'La Comer', 'Costco', 'Mercado', 'Otra'];
 const CATS = ['Despensa', 'Frutas y verduras', 'Carnes', 'Lácteos', 'Limpieza', 'Higiene', 'Bebés y niños', 'Gasolina', 'Otros'];
+const UNIDADES = ['pza', 'kg', 'g', 'l', 'ml', 'paquete'];
 
 const money = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n || 0);
 const hoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const difMeses = (a: string, b: string) => (+a.slice(0, 4) * 12 + +a.slice(5)) - (+b.slice(0, 4) * 12 + +b.slice(5));
+// Los inputs de dinero son de texto (no type="number") porque en MX es común
+// escribir miles con coma ("12,800"); un <input type="number"> rechaza la
+// coma y vacía el valor. Aquí la coma se trata como separador de miles.
+const limpiarMonto = (raw: string) => {
+    const limpio = raw.replace(/,/g, '').replace(/[^0-9.]/g, '');
+    const partes = limpio.split('.');
+    return partes.length > 2 ? `${partes[0]}.${partes.slice(1).join('')}` : limpio;
+};
 
 const TABS = [
     { id: 'resumen', label: 'Resumen', icon: PiggyBank },
@@ -200,7 +209,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
         if (error) { toast.error('No se pudo guardar', { description: error.message }); return; }
         setMes(movForm.fecha.slice(0, 7));
         setMitad(+movForm.fecha.slice(8, 10) <= 15 ? '1' : '2');
-        setMovForm({ ...emptyMovForm(), fecha: movForm.fecha, tipo: movForm.tipo });
+        setMovForm({ ...emptyMovForm(), fecha: movForm.fecha, tipo: movForm.tipo, tienda: movForm.tienda });
         toast.success(movForm.tipo === 'gasolina' ? 'Carga de gasolina guardada' : 'Compra guardada');
         await cargar();
     };
@@ -330,7 +339,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                     <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-2">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Ingreso de esta quincena</p>
                         <div className="flex gap-2">
-                            <input type="number" step="0.01" min="0" value={ingresoInput} onChange={(e) => setIngresoInput(e.target.value)} className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
+                            <input type="text" inputMode="decimal" value={ingresoInput} onChange={(e) => setIngresoInput(limpiarMonto(e.target.value))} className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             <button onClick={guardarIngreso} disabled={savingIngreso} className="bg-[#14664a] text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">Guardar</button>
                         </div>
                     </div>
@@ -397,14 +406,22 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             </>
                         )}
 
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className={movForm.tipo === 'compra' ? 'grid grid-cols-3 gap-3' : 'grid grid-cols-2 gap-3'}>
                             <label className="block">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">{movForm.tipo === 'gasolina' ? 'Litros' : 'Cantidad'}</span>
                                 <input type="number" step="0.001" min="0" value={movForm.cantidad} onChange={(e) => onMovFormChange({ cantidad: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
+                            {movForm.tipo === 'compra' && (
+                                <label className="block">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Unidad</span>
+                                    <select value={movForm.unidad} onChange={(e) => onMovFormChange({ unidad: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
+                                        {UNIDADES.map((u) => <option key={u} value={u}>{u}</option>)}
+                                    </select>
+                                </label>
+                            )}
                             <label className="block">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Precio unitario</span>
-                                <input type="number" step="0.01" min="0" value={movForm.precio_unit} onChange={(e) => onMovFormChange({ precio_unit: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
+                                <input type="text" inputMode="decimal" value={movForm.precio_unit} onChange={(e) => onMovFormChange({ precio_unit: limpiarMonto(e.target.value) })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         </div>
 
@@ -417,7 +434,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
 
                         <label className="block">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Total</span>
-                            <input type="number" step="0.01" value={movForm.total} onChange={(e) => setMovForm((p) => ({ ...p, total: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm font-bold" />
+                            <input type="text" inputMode="decimal" value={movForm.total} onChange={(e) => setMovForm((p) => ({ ...p, total: limpiarMonto(e.target.value) }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm font-bold" />
                         </label>
 
                         <button onClick={guardarMovimiento} disabled={savingMov} className="w-full bg-[#14664a] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
@@ -476,7 +493,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             </label>
                             <label className="block">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Monto</span>
-                                <input type="number" step="0.01" min="0" value={fijoForm.monto} onChange={(e) => setFijoForm((p) => ({ ...p, monto: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
+                                <input type="text" inputMode="decimal" value={fijoForm.monto} onChange={(e) => setFijoForm((p) => ({ ...p, monto: limpiarMonto(e.target.value) }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
