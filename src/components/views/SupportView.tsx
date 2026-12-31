@@ -4,14 +4,13 @@ import { Info } from 'lucide-react';
 interface ViewProps {
   userId: string;
   onOpenBitacora?: () => void;
-  onOpenPresupuesto?: () => void;
 }
 
-export const SupportView = ({ userId, onOpenBitacora, onOpenPresupuesto }: ViewProps) => {
+export const SupportView = ({ userId, onOpenBitacora }: ViewProps) => {
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* Comparten la misma raíz de datos de gestación/lactancia */}
-      <Home userId={userId} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />
+      <Home userId={userId} onOpenBitacora={onOpenBitacora} />
       
       {/* Panel exclusivo para la Red de Apoyo */}
       <div className="bg-blue-50/50 border-2 border-blue-100 p-5 rounded-[2rem] space-y-2 shadow-sm">

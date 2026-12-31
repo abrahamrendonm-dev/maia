@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../services/supabaseClient';
+import { supabasePresupuesto } from '../../services/presupuestoSupabaseClient';
 import { toast } from 'sonner';
 import {
     Wallet,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 interface Props {
+    ownerId: string;
     userId: string;
 }
 
@@ -89,8 +90,7 @@ const emptyFijoForm = () => ({
     mes_inicio: hoy().slice(0, 7),
 });
 
-export const Budget = ({ userId }: Props) => {
-    const [parentId, setParentId] = useState<string | null>(null);
+export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<TabId>('resumen');
 
@@ -112,26 +112,13 @@ export const Budget = ({ userId }: Props) => {
 
     const [buscar, setBuscar] = useState('');
 
-    useEffect(() => {
-        const init = async () => {
-            const { data: profile } = await supabase
-                .from('profiles')
-                .select('linked_mother_id')
-                .eq('id', userId)
-                .maybeSingle();
-            setParentId(profile?.linked_mother_id || userId);
-        };
-        init();
-    }, [userId]);
-
     const cargar = async () => {
-        if (!parentId) return;
         setLoading(true);
         const [movs, fijos, pagos, ingresos] = await Promise.all([
-            supabase.from('budget_movements').select('*').eq('parent_id', parentId).order('fecha', { ascending: false }),
-            supabase.from('budget_fixed_expenses').select('*').eq('parent_id', parentId).order('dia', { ascending: true }),
-            supabase.from('budget_fixed_payments').select('*, budget_fixed_expenses!inner(parent_id)').eq('budget_fixed_expenses.parent_id', parentId),
-            supabase.from('budget_income').select('*').eq('parent_id', parentId),
+            supabasePresupuesto.from('budget_movements').select('*').eq('owner_id', ownerId).order('fecha', { ascending: false }),
+            supabasePresupuesto.from('budget_fixed_expenses').select('*').eq('owner_id', ownerId).order('dia', { ascending: true }),
+            supabasePresupuesto.from('budget_fixed_payments').select('*, budget_fixed_expenses!inner(owner_id)').eq('budget_fixed_expenses.owner_id', ownerId),
+            supabasePresupuesto.from('budget_income').select('*').eq('owner_id', ownerId),
         ]);
         setMovements(movs.data || []);
         setFixed(fijos.data || []);
@@ -140,7 +127,7 @@ export const Budget = ({ userId }: Props) => {
         setLoading(false);
     };
 
-    useEffect(() => { cargar(); }, [parentId]);
+    useEffect(() => { cargar(); }, [ownerId]);
 
     const key = `${mes}-${mitad}`;
     const enQ = (fecha: string) => fecha.startsWith(mes) && (mitad === '1') === (+fecha.slice(8, 10) <= 15);
@@ -174,9 +161,8 @@ export const Budget = ({ userId }: Props) => {
     }, [movsQ, pagado]);
 
     const guardarIngreso = async () => {
-        if (!parentId) return;
         setSavingIngreso(true);
-        const { error } = await supabase.from('budget_income').upsert({ parent_id: parentId, quincena: key, monto: Number(ingresoInput) || 0 });
+        const { error } = await supabasePresupuesto.from('budget_income').upsert({ owner_id: ownerId, quincena: key, monto: Number(ingresoInput) || 0 });
         setSavingIngreso(false);
         if (error) { toast.error('No se pudo guardar el ingreso', { description: error.message }); return; }
         toast.success('Ingreso guardado');
@@ -194,11 +180,10 @@ export const Budget = ({ userId }: Props) => {
     };
 
     const guardarMovimiento = async () => {
-        if (!parentId) return;
         if (!movForm.producto.trim()) { toast.error('Falta el nombre del producto'); return; }
         setSavingMov(true);
-        const { error } = await supabase.from('budget_movements').insert({
-            parent_id: parentId,
+        const { error } = await supabasePresupuesto.from('budget_movements').insert({
+            owner_id: ownerId,
             created_by: userId,
             tipo: movForm.tipo,
             fecha: movForm.fecha,
@@ -222,28 +207,27 @@ export const Budget = ({ userId }: Props) => {
 
     const borrarMovimiento = async (id: string) => {
         if (!confirm('¿Borrar esta partida?')) return;
-        const { error } = await supabase.from('budget_movements').delete().eq('id', id);
+        const { error } = await supabasePresupuesto.from('budget_movements').delete().eq('id', id);
         if (error) { toast.error('No se pudo borrar', { description: error.message }); return; }
         await cargar();
     };
 
     const marcarPago = async (fijo: FixedExpense & { pago?: FixedPayment }, monto: number, pagado: boolean) => {
         if (pagado) {
-            const { error } = await supabase.from('budget_fixed_payments').upsert({ fijo_id: fijo.id, mes, monto, fecha: hoy() });
+            const { error } = await supabasePresupuesto.from('budget_fixed_payments').upsert({ fijo_id: fijo.id, mes, monto, fecha: hoy() });
             if (error) { toast.error('No se pudo marcar como pagado', { description: error.message }); return; }
         } else {
-            const { error } = await supabase.from('budget_fixed_payments').delete().eq('fijo_id', fijo.id).eq('mes', mes);
+            const { error } = await supabasePresupuesto.from('budget_fixed_payments').delete().eq('fijo_id', fijo.id).eq('mes', mes);
             if (error) { toast.error('No se pudo desmarcar', { description: error.message }); return; }
         }
         await cargar();
     };
 
     const guardarFijo = async () => {
-        if (!parentId) return;
         if (!fijoForm.nombre.trim()) { toast.error('Falta el nombre'); return; }
         setSavingFijo(true);
         const payload = {
-            parent_id: parentId,
+            owner_id: ownerId,
             nombre: fijoForm.nombre.trim(),
             dia: Math.max(1, Math.min(31, Number(fijoForm.dia) || 1)),
             monto: Number(fijoForm.monto) || 0,
@@ -251,8 +235,8 @@ export const Budget = ({ userId }: Props) => {
             mes_inicio: /^\d{4}-\d{2}$/.test(fijoForm.mes_inicio) ? fijoForm.mes_inicio : hoy().slice(0, 7),
         };
         const { error } = fijoForm.id
-            ? await supabase.from('budget_fixed_expenses').update(payload).eq('id', fijoForm.id)
-            : await supabase.from('budget_fixed_expenses').insert(payload);
+            ? await supabasePresupuesto.from('budget_fixed_expenses').update(payload).eq('id', fijoForm.id)
+            : await supabasePresupuesto.from('budget_fixed_expenses').insert(payload);
         setSavingFijo(false);
         if (error) { toast.error('No se pudo guardar', { description: error.message }); return; }
         setFijoForm(emptyFijoForm());
@@ -266,7 +250,7 @@ export const Budget = ({ userId }: Props) => {
 
     const borrarFijo = async (id: string) => {
         if (!confirm('¿Borrar este gasto fijo y su historial de pagos?')) return;
-        const { error } = await supabase.from('budget_fixed_expenses').delete().eq('id', id);
+        const { error } = await supabasePresupuesto.from('budget_fixed_expenses').delete().eq('id', id);
         if (error) { toast.error('No se pudo borrar', { description: error.message }); return; }
         await cargar();
     };
@@ -285,30 +269,30 @@ export const Budget = ({ userId }: Props) => {
         URL.revokeObjectURL(a.href);
     };
 
-    if (!parentId || loading) {
-        return <p className="text-xs text-[#8B5E3C]/60 font-medium text-center py-10 animate-pulse">Cargando presupuesto...</p>;
+    if (loading) {
+        return <p className="text-xs text-[#5d6b63] font-medium text-center py-10 animate-pulse">Cargando presupuesto...</p>;
     }
 
     return (
         <div className="space-y-5 animate-in fade-in duration-500">
             <div className="flex items-center gap-3">
-                <div className="w-12 h-12 bg-[#F5F2ED] rounded-2xl flex items-center justify-center text-[#7A9482]">
+                <div className="w-12 h-12 bg-[#f4f6f3] rounded-2xl flex items-center justify-center text-[#14664a]">
                     <Wallet size={24} />
                 </div>
                 <div>
-                    <h2 className="font-black text-[#2D3436] text-lg leading-tight">Presupuesto familiar</h2>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#8B5E3C]/60">Quincena {mes}-{mitad}</p>
+                    <h2 className="font-black text-[#17231d] text-lg leading-tight">Presupuesto familiar</h2>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#5d6b63]">Quincena {mes}-{mitad}</p>
                 </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Mes</span>
-                    <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-full mt-1 bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm text-[#2D3436]" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Mes</span>
+                    <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-full mt-1 bg-white border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm text-[#17231d]" />
                 </label>
                 <label className="block">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Quincena</span>
-                    <select value={mitad} onChange={(e) => setMitad(e.target.value as '1' | '2')} className="w-full mt-1 bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm text-[#2D3436]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Quincena</span>
+                    <select value={mitad} onChange={(e) => setMitad(e.target.value as '1' | '2')} className="w-full mt-1 bg-white border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm text-[#17231d]">
                         <option value="1">Del 1 al 15</option>
                         <option value="2">Del 16 a fin de mes</option>
                     </select>
@@ -320,7 +304,7 @@ export const Budget = ({ userId }: Props) => {
                     <button
                         key={id}
                         onClick={() => setTab(id)}
-                        className={`px-4 py-2 text-xs font-bold rounded-2xl border-2 shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${tab === id ? 'bg-[#7A9482] text-white border-[#7A9482]' : 'bg-white text-[#2D3436] border-[#F5F2ED]'}`}
+                        className={`px-4 py-2 text-xs font-bold rounded-2xl border-2 shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${tab === id ? 'bg-[#14664a] text-white border-[#14664a]' : 'bg-white text-[#17231d] border-[#f4f6f3]'}`}
                     >
                         <Icon size={14} /> {label}
                     </button>
@@ -336,31 +320,31 @@ export const Budget = ({ userId }: Props) => {
                             ['Fijos pendientes', pendiente],
                             ['Disponible', libre],
                         ].map(([t, v]) => (
-                            <div key={t as string} className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{t}</p>
-                                <p className={`text-lg font-black ${(v as number) < 0 ? 'text-red-500' : 'text-[#2D3436]'}`}>{money(v as number)}</p>
+                            <div key={t as string} className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">{t}</p>
+                                <p className={`text-lg font-black ${(v as number) < 0 ? 'text-red-500' : 'text-[#17231d]'}`}>{money(v as number)}</p>
                             </div>
                         ))}
                     </div>
 
-                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Ingreso de esta quincena</p>
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Ingreso de esta quincena</p>
                         <div className="flex gap-2">
-                            <input type="number" step="0.01" min="0" value={ingresoInput} onChange={(e) => setIngresoInput(e.target.value)} className="flex-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
-                            <button onClick={guardarIngreso} disabled={savingIngreso} className="bg-[#7A9482] text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">Guardar</button>
+                            <input type="number" step="0.01" min="0" value={ingresoInput} onChange={(e) => setIngresoInput(e.target.value)} className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
+                            <button onClick={guardarIngreso} disabled={savingIngreso} className="bg-[#14664a] text-white px-4 rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-50">Guardar</button>
                         </div>
                     </div>
 
-                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C] mb-2">Gasto por categoría</p>
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63] mb-2">Gasto por categoría</p>
                         {porCategoria.length === 0 ? (
-                            <p className="text-xs text-[#8B5E3C]/60">Sin gastos en esta quincena.</p>
+                            <p className="text-xs text-[#5d6b63]/70">Sin gastos en esta quincena.</p>
                         ) : (
                             <div className="space-y-1.5">
                                 {porCategoria.map(([c, v]) => (
                                     <div key={c} className="flex justify-between text-sm">
-                                        <span className="text-[#2D3436] font-medium">{c}</span>
-                                        <span className="font-bold text-[#2D3436]">{money(v)}</span>
+                                        <span className="text-[#17231d] font-medium">{c}</span>
+                                        <span className="font-bold text-[#17231d]">{money(v)}</span>
                                     </div>
                                 ))}
                             </div>
@@ -372,26 +356,26 @@ export const Budget = ({ userId }: Props) => {
             {tab === 'movimientos' && (
                 <div className="space-y-4">
                     <div className="flex gap-2">
-                        <button onClick={() => onMovFormChange({ tipo: 'compra', categoria: CATS[0], unidad: 'pza' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'compra' ? 'bg-[#7A9482] text-white' : 'bg-white border-2 border-[#F5F2ED] text-[#2D3436]'}`}>
+                        <button onClick={() => onMovFormChange({ tipo: 'compra', categoria: CATS[0], unidad: 'pza' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'compra' ? 'bg-[#14664a] text-white' : 'bg-white border-2 border-[#f4f6f3] text-[#17231d]'}`}>
                             <ShoppingCart size={14} /> Compra
                         </button>
-                        <button onClick={() => onMovFormChange({ tipo: 'gasolina', producto: 'Gasolina', categoria: 'Gasolina', unidad: 'l' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'gasolina' ? 'bg-[#7A9482] text-white' : 'bg-white border-2 border-[#F5F2ED] text-[#2D3436]'}`}>
+                        <button onClick={() => onMovFormChange({ tipo: 'gasolina', producto: 'Gasolina', categoria: 'Gasolina', unidad: 'l' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'gasolina' ? 'bg-[#14664a] text-white' : 'bg-white border-2 border-[#f4f6f3] text-[#17231d]'}`}>
                             <Fuel size={14} /> Gasolina
                         </button>
                     </div>
 
-                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-3">
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
                         <div className="grid grid-cols-2 gap-3">
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Fecha</span>
-                                <input type="date" value={movForm.fecha} onChange={(e) => onMovFormChange({ fecha: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Fecha</span>
+                                <input type="date" value={movForm.fecha} onChange={(e) => onMovFormChange({ fecha: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{movForm.tipo === 'gasolina' ? 'Gasolinera' : 'Tienda'}</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">{movForm.tipo === 'gasolina' ? 'Gasolinera' : 'Tienda'}</span>
                                 {movForm.tipo === 'gasolina' ? (
-                                    <input value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                    <input value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                                 ) : (
-                                    <select value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                    <select value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
                                         {TIENDAS.map((t) => <option key={t} value={t}>{t}</option>)}
                                     </select>
                                 )}
@@ -401,12 +385,12 @@ export const Budget = ({ userId }: Props) => {
                         {movForm.tipo === 'compra' && (
                             <>
                                 <label className="block">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Producto</span>
-                                    <input value={movForm.producto} onChange={(e) => onMovFormChange({ producto: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Producto</span>
+                                    <input value={movForm.producto} onChange={(e) => onMovFormChange({ producto: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                                 </label>
                                 <label className="block">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Categoría</span>
-                                    <select value={movForm.categoria} onChange={(e) => onMovFormChange({ categoria: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Categoría</span>
+                                    <select value={movForm.categoria} onChange={(e) => onMovFormChange({ categoria: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
                                         {CATS.map((c) => <option key={c} value={c}>{c}</option>)}
                                     </select>
                                 </label>
@@ -415,44 +399,44 @@ export const Budget = ({ userId }: Props) => {
 
                         <div className="grid grid-cols-2 gap-3">
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{movForm.tipo === 'gasolina' ? 'Litros' : 'Cantidad'}</span>
-                                <input type="number" step="0.001" min="0" value={movForm.cantidad} onChange={(e) => onMovFormChange({ cantidad: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">{movForm.tipo === 'gasolina' ? 'Litros' : 'Cantidad'}</span>
+                                <input type="number" step="0.001" min="0" value={movForm.cantidad} onChange={(e) => onMovFormChange({ cantidad: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Precio unitario</span>
-                                <input type="number" step="0.01" min="0" value={movForm.precio_unit} onChange={(e) => onMovFormChange({ precio_unit: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Precio unitario</span>
+                                <input type="number" step="0.01" min="0" value={movForm.precio_unit} onChange={(e) => onMovFormChange({ precio_unit: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         </div>
 
                         {movForm.tipo === 'gasolina' && (
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Kilometraje (opcional)</span>
-                                <input type="number" min="0" value={movForm.km} onChange={(e) => onMovFormChange({ km: e.target.value })} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Kilometraje (opcional)</span>
+                                <input type="number" min="0" value={movForm.km} onChange={(e) => onMovFormChange({ km: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         )}
 
                         <label className="block">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Total</span>
-                            <input type="number" step="0.01" value={movForm.total} onChange={(e) => setMovForm((p) => ({ ...p, total: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm font-bold" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Total</span>
+                            <input type="number" step="0.01" value={movForm.total} onChange={(e) => setMovForm((p) => ({ ...p, total: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm font-bold" />
                         </label>
 
-                        <button onClick={guardarMovimiento} disabled={savingMov} className="w-full bg-[#7A9482] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
+                        <button onClick={guardarMovimiento} disabled={savingMov} className="w-full bg-[#14664a] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
                             {savingMov ? 'Guardando...' : movForm.tipo === 'gasolina' ? 'Guardar carga' : 'Guardar compra'}
                         </button>
                     </div>
 
                     <div className="space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Últimos movimientos de esta quincena</p>
-                        {movsQ.length === 0 && <p className="text-xs text-[#8B5E3C]/60">Sin movimientos todavía.</p>}
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Últimos movimientos de esta quincena</p>
+                        {movsQ.length === 0 && <p className="text-xs text-[#5d6b63]/70">Sin movimientos todavía.</p>}
                         {movsQ.slice(0, 20).map((m) => (
-                            <div key={m.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                            <div key={m.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between">
                                 <div>
-                                    <p className="text-sm font-bold text-[#2D3436]">{m.producto}</p>
-                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.categoria}</p>
+                                    <p className="text-sm font-bold text-[#17231d]">{m.producto}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.categoria}</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <span className="font-bold text-sm text-[#2D3436]">{money(m.total)}</span>
-                                    <button onClick={() => borrarMovimiento(m.id)} aria-label="Borrar" className="text-[#8B5E3C]/50 hover:text-red-500"><Trash2 size={16} /></button>
+                                    <span className="font-bold text-sm text-[#17231d]">{money(m.total)}</span>
+                                    <button onClick={() => borrarMovimiento(m.id)} aria-label="Borrar" className="text-[#5d6b63]/60 hover:text-red-500"><Trash2 size={16} /></button>
                                 </div>
                             </div>
                         ))}
@@ -463,15 +447,15 @@ export const Budget = ({ userId }: Props) => {
             {tab === 'fijos' && (
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Pagos de la quincena</p>
-                        {fijosQ.length === 0 && <p className="text-xs text-[#8B5E3C]/60">No hay gastos fijos en esta quincena.</p>}
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Pagos de la quincena</p>
+                        {fijosQ.length === 0 && <p className="text-xs text-[#5d6b63]/70">No hay gastos fijos en esta quincena.</p>}
                         {fijosQ.map((f) => (
-                            <div key={f.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between gap-2">
+                            <div key={f.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between gap-2">
                                 <div>
-                                    <p className="text-sm font-bold text-[#2D3436]">{f.nombre}</p>
-                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">Día {f.dia} · {money(f.pago?.monto ?? f.monto)}</p>
+                                    <p className="text-sm font-bold text-[#17231d]">{f.nombre}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">Día {f.dia} · {money(f.pago?.monto ?? f.monto)}</p>
                                 </div>
-                                <label className="flex items-center gap-2 text-xs font-bold text-[#2D3436]">
+                                <label className="flex items-center gap-2 text-xs font-bold text-[#17231d]">
                                     <input type="checkbox" checked={!!f.pago} onChange={(e) => marcarPago(f, f.pago?.monto ?? f.monto, e.target.checked)} />
                                     Pagado
                                 </label>
@@ -479,56 +463,56 @@ export const Budget = ({ userId }: Props) => {
                         ))}
                     </div>
 
-                    <div className="bg-white border-2 border-[#F5F2ED] rounded-[1.5rem] p-4 space-y-3">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">{fijoForm.id ? 'Editar gasto fijo' : 'Agregar gasto fijo'}</p>
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">{fijoForm.id ? 'Editar gasto fijo' : 'Agregar gasto fijo'}</p>
                         <label className="block">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Nombre</span>
-                            <input value={fijoForm.nombre} onChange={(e) => setFijoForm((p) => ({ ...p, nombre: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Nombre</span>
+                            <input value={fijoForm.nombre} onChange={(e) => setFijoForm((p) => ({ ...p, nombre: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                         </label>
                         <div className="grid grid-cols-2 gap-3">
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Día de pago</span>
-                                <input type="number" min="1" max="31" value={fijoForm.dia} onChange={(e) => setFijoForm((p) => ({ ...p, dia: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Día de pago</span>
+                                <input type="number" min="1" max="31" value={fijoForm.dia} onChange={(e) => setFijoForm((p) => ({ ...p, dia: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Monto</span>
-                                <input type="number" step="0.01" min="0" value={fijoForm.monto} onChange={(e) => setFijoForm((p) => ({ ...p, monto: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Monto</span>
+                                <input type="number" step="0.01" min="0" value={fijoForm.monto} onChange={(e) => setFijoForm((p) => ({ ...p, monto: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Frecuencia</span>
-                                <select value={fijoForm.cada} onChange={(e) => setFijoForm((p) => ({ ...p, cada: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Frecuencia</span>
+                                <select value={fijoForm.cada} onChange={(e) => setFijoForm((p) => ({ ...p, cada: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
                                     <option value="1">Mensual</option>
                                     <option value="2">Bimestral</option>
                                 </select>
                             </label>
                             <label className="block">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Primer mes</span>
-                                <input type="month" value={fijoForm.mes_inicio} onChange={(e) => setFijoForm((p) => ({ ...p, mes_inicio: e.target.value }))} className="w-full mt-1 bg-[#F5F2ED]/50 border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Primer mes</span>
+                                <input type="month" value={fijoForm.mes_inicio} onChange={(e) => setFijoForm((p) => ({ ...p, mes_inicio: e.target.value }))} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                             </label>
                         </div>
                         <div className="flex gap-2">
-                            <button onClick={guardarFijo} disabled={savingFijo} className="flex-1 bg-[#7A9482] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
+                            <button onClick={guardarFijo} disabled={savingFijo} className="flex-1 bg-[#14664a] text-white py-3 rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-50">
                                 {savingFijo ? 'Guardando...' : 'Guardar gasto fijo'}
                             </button>
                             {fijoForm.id && (
-                                <button onClick={() => setFijoForm(emptyFijoForm())} className="px-4 rounded-xl border-2 border-[#F5F2ED] text-xs font-black uppercase tracking-wider text-[#8B5E3C]">Cancelar</button>
+                                <button onClick={() => setFijoForm(emptyFijoForm())} className="px-4 rounded-xl border-2 border-[#f4f6f3] text-xs font-black uppercase tracking-wider text-[#5d6b63]">Cancelar</button>
                             )}
                         </div>
                     </div>
 
                     <div className="space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8B5E3C]">Todos los gastos fijos</p>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Todos los gastos fijos</p>
                         {fixed.map((f) => (
-                            <div key={f.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                            <div key={f.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between">
                                 <div>
-                                    <p className="text-sm font-bold text-[#2D3436]">{f.nombre}</p>
-                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">día {f.dia} · {f.cada === 2 ? 'bimestral' : 'mensual'} · {money(f.monto)}</p>
+                                    <p className="text-sm font-bold text-[#17231d]">{f.nombre}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">día {f.dia} · {f.cada === 2 ? 'bimestral' : 'mensual'} · {money(f.monto)}</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <button onClick={() => editarFijo(f)} aria-label="Editar" className="text-[#8B5E3C]/60 hover:text-[#7A9482]"><Pencil size={16} /></button>
-                                    <button onClick={() => borrarFijo(f.id)} aria-label="Borrar" className="text-[#8B5E3C]/50 hover:text-red-500"><Trash2 size={16} /></button>
+                                    <button onClick={() => editarFijo(f)} aria-label="Editar" className="text-[#5d6b63]/70 hover:text-[#14664a]"><Pencil size={16} /></button>
+                                    <button onClick={() => borrarFijo(f.id)} aria-label="Borrar" className="text-[#5d6b63]/60 hover:text-red-500"><Trash2 size={16} /></button>
                                 </div>
                             </div>
                         ))}
@@ -538,20 +522,20 @@ export const Budget = ({ userId }: Props) => {
 
             {tab === 'historial' && (
                 <div className="space-y-3">
-                    <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar producto, tienda o categoría" className="w-full bg-white border-2 border-[#F5F2ED] rounded-xl px-3 py-2 text-sm" />
+                    <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar producto, tienda o categoría" className="w-full bg-white border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                     <div className="space-y-2">
-                        {historial.length === 0 && <p className="text-xs text-[#8B5E3C]/60">Sin resultados.</p>}
+                        {historial.length === 0 && <p className="text-xs text-[#5d6b63]/70">Sin resultados.</p>}
                         {historial.map((m) => (
-                            <div key={m.id} className="bg-white border-2 border-[#F5F2ED] rounded-xl p-3 flex items-center justify-between">
+                            <div key={m.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between">
                                 <div>
-                                    <p className="text-sm font-bold text-[#2D3436]">{m.producto}</p>
-                                    <p className="text-[10px] text-[#8B5E3C]/70 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.cantidad} {m.unidad}</p>
+                                    <p className="text-sm font-bold text-[#17231d]">{m.producto}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.cantidad} {m.unidad}</p>
                                 </div>
-                                <span className="font-bold text-sm text-[#2D3436]">{money(m.total)}</span>
+                                <span className="font-bold text-sm text-[#17231d]">{money(m.total)}</span>
                             </div>
                         ))}
                     </div>
-                    <button onClick={descargarCSV} className="w-full flex items-center justify-center gap-2 bg-white border-2 border-[#F5F2ED] py-3 rounded-xl text-xs font-black uppercase tracking-wider text-[#2D3436]">
+                    <button onClick={descargarCSV} className="w-full flex items-center justify-center gap-2 bg-white border-2 border-[#f4f6f3] py-3 rounded-xl text-xs font-black uppercase tracking-wider text-[#17231d]">
                         <Download size={14} /> Descargar todo (CSV)
                     </button>
                 </div>

@@ -4,14 +4,13 @@ import { Activity } from 'lucide-react';
 interface ViewProps {
   userId: string;
   onOpenBitacora?: () => void;
-  onOpenPresupuesto?: () => void;
 }
 
-export const PartnerView = ({ userId, onOpenBitacora, onOpenPresupuesto }: ViewProps) => {
+export const PartnerView = ({ userId, onOpenBitacora }: ViewProps) => {
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* El Papá visualiza el mismo Home sincronizado por el linked_mother_id */}
-      <Home userId={userId} onOpenBitacora={onOpenBitacora} onOpenPresupuesto={onOpenPresupuesto} />
+      <Home userId={userId} onOpenBitacora={onOpenBitacora} />
       
       {/* Panel exclusivo para el rol de Papá */}
       <div className="bg-[#FFFDF9] border-2 border-[#F5F2ED] p-5 rounded-[2rem] space-y-3 shadow-sm">

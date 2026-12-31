@@ -13,6 +13,9 @@ import { BlogEditorList } from './pages/blog-editor/BlogEditorList.tsx'
 import { BlogEditorForm } from './pages/blog-editor/BlogEditorForm.tsx'
 import { BlogResourcesAdmin } from './pages/blog-editor/BlogResourcesAdmin.tsx'
 import { SaludoNavideno } from './pages/SaludoNavideno.tsx'
+import { PresupuestoLogin } from './pages/presupuesto/PresupuestoLogin.tsx'
+import { RequirePresupuesto } from './pages/presupuesto/RequirePresupuesto.tsx'
+import { PresupuestoApp } from './pages/presupuesto/PresupuestoApp.tsx'
 
 // Estructura del dominio (guardianadelavida.com): el blog "Guardiana de la
 // Vida" vive en la raíz, la app MAIA se mueve a /maia. React Router v6
@@ -53,6 +56,15 @@ createRoot(document.getElementById('root')!).render(
           }
         />
         <Route path="/maia/*" element={<App />} />
+        <Route path="/presupuesto/login" element={<PresupuestoLogin />} />
+        <Route
+          path="/presupuesto"
+          element={
+            <RequirePresupuesto>
+              <PresupuestoApp />
+            </RequirePresupuesto>
+          }
+        />
         <Route path="/:channel" element={<BlogChannelPage />} />
         <Route path="/:channel/:slug" element={<BlogPostPage />} />
       </Routes>
