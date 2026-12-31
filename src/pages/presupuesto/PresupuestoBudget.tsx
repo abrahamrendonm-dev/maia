@@ -32,6 +32,7 @@ interface Movement {
     precio_unit: number;
     total: number;
     km: number | null;
+    cuenta: string | null;
 }
 
 interface FixedExpense {
@@ -57,13 +58,14 @@ interface Income {
 
 interface CustomOption {
     id: string;
-    tipo: 'tienda' | 'categoria';
+    tipo: 'tienda' | 'categoria' | 'cuenta';
     nombre: string;
 }
 
 const TIENDAS = ['Walmart', 'Bodega Aurrera', "Sam's Club", 'Soriana', 'Chedraui', 'La Comer', 'Costco', 'Mercado', 'Otra'];
 const CATS = ['Despensa', 'Frutas y verduras', 'Carnes', 'Lácteos', 'Limpieza', 'Higiene', 'Bebés y niños', 'Gasolina', 'Salidas familiares', 'Fugas', 'Regalos', 'Vestimenta', 'Otros'];
 const UNIDADES = ['pza', 'kg', 'g', 'l', 'ml', 'paquete'];
+const CUENTAS = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'Otra'];
 
 const money = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n || 0);
 const hoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -97,6 +99,7 @@ const emptyMovForm = () => ({
     precio_unit: '',
     total: '',
     km: '',
+    cuenta: CUENTAS[0],
 });
 
 const emptyFijoForm = () => ({
@@ -137,6 +140,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     const [customOptions, setCustomOptions] = useState<CustomOption[]>([]);
     const [nuevaTienda, setNuevaTienda] = useState('');
     const [nuevaCategoria, setNuevaCategoria] = useState('');
+    const [nuevaCuenta, setNuevaCuenta] = useState('');
     const [savingCatalogo, setSavingCatalogo] = useState(false);
 
     const [mes, setMes] = useState(hoy().slice(0, 7));
@@ -179,8 +183,15 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
         () => [...CATS.slice(0, -1), ...customOptions.filter((o) => o.tipo === 'categoria').map((o) => o.nombre), CATS[CATS.length - 1]],
         [customOptions],
     );
+    const cuentasDisponibles = useMemo(
+        () => [...CUENTAS.slice(0, -1), ...customOptions.filter((o) => o.tipo === 'cuenta').map((o) => o.nombre), CUENTAS[CUENTAS.length - 1]],
+        [customOptions],
+    );
 
-    const agregarOpcion = async (tipo: 'tienda' | 'categoria', nombre: string) => {
+    const NOMBRE_TIPO = { tienda: 'Tienda', categoria: 'Categoría', cuenta: 'Cuenta' } as const;
+    const SETTER_TIPO = { tienda: setNuevaTienda, categoria: setNuevaCategoria, cuenta: setNuevaCuenta } as const;
+
+    const agregarOpcion = async (tipo: 'tienda' | 'categoria' | 'cuenta', nombre: string) => {
         const limpio = nombre.trim();
         if (!limpio) return;
         setSavingCatalogo(true);
@@ -190,8 +201,8 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
             toast.error(error.code === '23505' ? 'Ya existe en la lista' : 'No se pudo agregar', { description: error.code === '23505' ? undefined : error.message });
             return;
         }
-        if (tipo === 'tienda') setNuevaTienda(''); else setNuevaCategoria('');
-        toast.success(tipo === 'tienda' ? 'Tienda agregada' : 'Categoría agregada');
+        SETTER_TIPO[tipo]('');
+        toast.success(`${NOMBRE_TIPO[tipo]} agregada`);
         await cargar();
     };
 
@@ -238,6 +249,12 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
         return Object.entries(t).sort((a, b) => b[1] - a[1]);
     }, [movsQ]);
 
+    const porCuenta = useMemo(() => {
+        const c: Record<string, number> = {};
+        movsQ.forEach((m) => { const k = m.cuenta || 'Sin especificar'; c[k] = (c[k] || 0) + m.total; });
+        return Object.entries(c).sort((a, b) => b[1] - a[1]);
+    }, [movsQ]);
+
     const guardarIngreso = async () => {
         setSavingIngreso(true);
         const { error } = await supabasePresupuesto.from('budget_income').upsert({ owner_id: ownerId, quincena: key, monto: Number(ingresoInput) || 0 });
@@ -273,12 +290,13 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
             precio_unit: Number(movForm.precio_unit) || 0,
             total: Number(movForm.total) || 0,
             km: movForm.km ? Number(movForm.km) : null,
+            cuenta: movForm.cuenta,
         });
         setSavingMov(false);
         if (error) { toast.error('No se pudo guardar', { description: error.message }); return; }
         setMes(movForm.fecha.slice(0, 7));
         setMitad(+movForm.fecha.slice(8, 10) <= 15 ? '1' : '2');
-        setMovForm({ ...emptyMovForm(), fecha: movForm.fecha, tipo: movForm.tipo, tienda: movForm.tienda });
+        setMovForm({ ...emptyMovForm(), fecha: movForm.fecha, tipo: movForm.tipo, tienda: movForm.tienda, cuenta: movForm.cuenta });
         toast.success(movForm.tipo === 'gasolina' ? 'Carga de gasolina guardada' : 'Compra guardada');
         await cargar();
     };
@@ -339,7 +357,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     }, [movements, buscar, mes, mitad]);
 
     const descargarCSV = () => {
-        const k: (keyof Movement)[] = ['fecha', 'tipo', 'tienda', 'producto', 'categoria', 'cantidad', 'unidad', 'precio_unit', 'total', 'km'];
+        const k: (keyof Movement)[] = ['fecha', 'tipo', 'tienda', 'producto', 'categoria', 'cantidad', 'unidad', 'precio_unit', 'total', 'km', 'cuenta'];
         const celda = (v: unknown) => { let s = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
         const csv = [k.join(','), ...movements.map((m) => k.map((c) => celda(m[c])).join(','))].join('\r\n');
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), download: 'presupuesto.csv' });
@@ -438,6 +456,19 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             </div>
                         )}
                     </div>
+
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63] mb-3">Gasto por cuenta</p>
+                        {porCuenta.length === 0 ? (
+                            <p className="text-xs text-[#5d6b63]/70">Sin gastos en esta quincena.</p>
+                        ) : (
+                            <div className="space-y-3">
+                                {porCuenta.map(([c, v]) => (
+                                    <BarRow key={c} label={c} value={v} max={porCuenta[0][1]} />
+                                ))}
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -469,6 +500,13 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                                 )}
                             </label>
                         </div>
+
+                        <label className="block">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">¿Cómo pagaste?</span>
+                            <select value={movForm.cuenta} onChange={(e) => onMovFormChange({ cuenta: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
+                                {cuentasDisponibles.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </label>
 
                         {movForm.tipo === 'compra' && (
                             <>
@@ -528,7 +566,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             <div key={m.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-bold text-[#17231d]">{m.producto}</p>
-                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.categoria}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.categoria}{m.cuenta ? ` · ${m.cuenta}` : ''}</p>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span className="font-bold text-sm text-[#17231d]">{money(m.total)}</span>
@@ -625,7 +663,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                             <div key={m.id} className="bg-white border-2 border-[#f4f6f3] rounded-xl p-3 flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-bold text-[#17231d]">{m.producto}</p>
-                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.cantidad} {m.unidad}</p>
+                                    <p className="text-[10px] text-[#5d6b63]/80 font-medium">{m.fecha} · {m.tienda || 'Sin tienda'} · {m.cantidad} {m.unidad}{m.cuenta ? ` · ${m.cuenta}` : ''}</p>
                                 </div>
                                 <span className="font-bold text-sm text-[#17231d]">{money(m.total)}</span>
                             </div>
@@ -693,8 +731,35 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                         </div>
                     </div>
 
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Cuentas (efectivo, débito, crédito, bancos...)</p>
+                        <div className="flex gap-2">
+                            <input
+                                value={nuevaCuenta}
+                                onChange={(e) => setNuevaCuenta(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && agregarOpcion('cuenta', nuevaCuenta)}
+                                placeholder="Ej. BBVA débito, Nu crédito..."
+                                className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm"
+                            />
+                            <button onClick={() => agregarOpcion('cuenta', nuevaCuenta)} disabled={savingCatalogo} aria-label="Agregar cuenta" className="bg-[#14664a] text-white p-2.5 rounded-xl disabled:opacity-50">
+                                <Plus size={16} />
+                            </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {CUENTAS.slice(0, -1).map((c) => (
+                                <span key={c} className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f4f6f3] text-[#5d6b63]">{c}</span>
+                            ))}
+                            {customOptions.filter((o) => o.tipo === 'cuenta').map((o) => (
+                                <span key={o.id} className="text-[11px] font-bold pl-2.5 pr-1.5 py-1 rounded-full bg-[#14664a]/10 text-[#14664a] flex items-center gap-1">
+                                    {o.nombre}
+                                    <button onClick={() => borrarOpcion(o.id)} aria-label="Quitar cuenta" className="hover:text-red-500"><Trash2 size={12} /></button>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+
                     <p className="text-[11px] text-[#5d6b63]/70 leading-relaxed px-1">
-                        Las que aparecen en gris son las de siempre y no se pueden quitar. Las que agregues aquí aparecerán también en las listas de tienda y categoría al registrar movimientos.
+                        Las que aparecen en gris son las de siempre y no se pueden quitar. Las que agregues aquí aparecerán también en las listas de tienda, categoría y cuenta al registrar movimientos.
                     </p>
                 </div>
             )}
