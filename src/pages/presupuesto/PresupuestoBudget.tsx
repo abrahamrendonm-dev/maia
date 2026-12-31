@@ -11,6 +11,8 @@ import {
     Download,
     Trash2,
     Pencil,
+    Settings,
+    Plus,
 } from 'lucide-react';
 
 interface Props {
@@ -53,6 +55,12 @@ interface Income {
     monto: number;
 }
 
+interface CustomOption {
+    id: string;
+    tipo: 'tienda' | 'categoria';
+    nombre: string;
+}
+
 const TIENDAS = ['Walmart', 'Bodega Aurrera', "Sam's Club", 'Soriana', 'Chedraui', 'La Comer', 'Costco', 'Mercado', 'Otra'];
 const CATS = ['Despensa', 'Frutas y verduras', 'Carnes', 'Lácteos', 'Limpieza', 'Higiene', 'Bebés y niños', 'Gasolina', 'Salidas familiares', 'Fugas', 'Regalos', 'Vestimenta', 'Otros'];
 const UNIDADES = ['pza', 'kg', 'g', 'l', 'ml', 'paquete'];
@@ -74,6 +82,7 @@ const TABS = [
     { id: 'movimientos', label: 'Movimientos', icon: ShoppingCart },
     { id: 'fijos', label: 'Fijos', icon: Receipt },
     { id: 'historial', label: 'Historial', icon: Search },
+    { id: 'catalogos', label: 'Catálogos', icon: Settings },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -107,6 +116,10 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
     const [fixed, setFixed] = useState<FixedExpense[]>([]);
     const [payments, setPayments] = useState<FixedPayment[]>([]);
     const [income, setIncome] = useState<Income[]>([]);
+    const [customOptions, setCustomOptions] = useState<CustomOption[]>([]);
+    const [nuevaTienda, setNuevaTienda] = useState('');
+    const [nuevaCategoria, setNuevaCategoria] = useState('');
+    const [savingCatalogo, setSavingCatalogo] = useState(false);
 
     const [mes, setMes] = useState(hoy().slice(0, 7));
     const [mitad, setMitad] = useState<'1' | '2'>(+hoy().slice(8) <= 15 ? '1' : '2');
@@ -123,20 +136,52 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
 
     const cargar = async () => {
         setLoading(true);
-        const [movs, fijos, pagos, ingresos] = await Promise.all([
+        const [movs, fijos, pagos, ingresos, opciones] = await Promise.all([
             supabasePresupuesto.from('budget_movements').select('*').eq('owner_id', ownerId).order('fecha', { ascending: false }),
             supabasePresupuesto.from('budget_fixed_expenses').select('*').eq('owner_id', ownerId).order('dia', { ascending: true }),
             supabasePresupuesto.from('budget_fixed_payments').select('*, budget_fixed_expenses!inner(owner_id)').eq('budget_fixed_expenses.owner_id', ownerId),
             supabasePresupuesto.from('budget_income').select('*').eq('owner_id', ownerId),
+            supabasePresupuesto.from('budget_custom_options').select('*').eq('owner_id', ownerId).order('nombre', { ascending: true }),
         ]);
         setMovements(movs.data || []);
         setFixed(fijos.data || []);
         setPayments(pagos.data || []);
         setIncome(ingresos.data || []);
+        setCustomOptions(opciones.data || []);
         setLoading(false);
     };
 
     useEffect(() => { cargar(); }, [ownerId]);
+
+    const tiendasDisponibles = useMemo(
+        () => [...TIENDAS.slice(0, -1), ...customOptions.filter((o) => o.tipo === 'tienda').map((o) => o.nombre), TIENDAS[TIENDAS.length - 1]],
+        [customOptions],
+    );
+    const categoriasDisponibles = useMemo(
+        () => [...CATS.slice(0, -1), ...customOptions.filter((o) => o.tipo === 'categoria').map((o) => o.nombre), CATS[CATS.length - 1]],
+        [customOptions],
+    );
+
+    const agregarOpcion = async (tipo: 'tienda' | 'categoria', nombre: string) => {
+        const limpio = nombre.trim();
+        if (!limpio) return;
+        setSavingCatalogo(true);
+        const { error } = await supabasePresupuesto.from('budget_custom_options').insert({ owner_id: ownerId, tipo, nombre: limpio });
+        setSavingCatalogo(false);
+        if (error) {
+            toast.error(error.code === '23505' ? 'Ya existe en la lista' : 'No se pudo agregar', { description: error.code === '23505' ? undefined : error.message });
+            return;
+        }
+        if (tipo === 'tienda') setNuevaTienda(''); else setNuevaCategoria('');
+        toast.success(tipo === 'tienda' ? 'Tienda agregada' : 'Categoría agregada');
+        await cargar();
+    };
+
+    const borrarOpcion = async (id: string) => {
+        const { error } = await supabasePresupuesto.from('budget_custom_options').delete().eq('id', id);
+        if (error) { toast.error('No se pudo borrar', { description: error.message }); return; }
+        await cargar();
+    };
 
     const key = `${mes}-${mitad}`;
     const enQ = (fecha: string) => fecha.startsWith(mes) && (mitad === '1') === (+fecha.slice(8, 10) <= 15);
@@ -365,7 +410,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
             {tab === 'movimientos' && (
                 <div className="space-y-4">
                     <div className="flex gap-2">
-                        <button onClick={() => onMovFormChange({ tipo: 'compra', categoria: CATS[0], unidad: 'pza' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'compra' ? 'bg-[#14664a] text-white' : 'bg-white border-2 border-[#f4f6f3] text-[#17231d]'}`}>
+                        <button onClick={() => onMovFormChange({ tipo: 'compra', categoria: categoriasDisponibles[0], unidad: 'pza' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'compra' ? 'bg-[#14664a] text-white' : 'bg-white border-2 border-[#f4f6f3] text-[#17231d]'}`}>
                             <ShoppingCart size={14} /> Compra
                         </button>
                         <button onClick={() => onMovFormChange({ tipo: 'gasolina', producto: 'Gasolina', categoria: 'Gasolina', unidad: 'l' })} className={`flex-1 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${movForm.tipo === 'gasolina' ? 'bg-[#14664a] text-white' : 'bg-white border-2 border-[#f4f6f3] text-[#17231d]'}`}>
@@ -385,7 +430,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                                     <input value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm" />
                                 ) : (
                                     <select value={movForm.tienda} onChange={(e) => onMovFormChange({ tienda: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
-                                        {TIENDAS.map((t) => <option key={t} value={t}>{t}</option>)}
+                                        {tiendasDisponibles.map((t) => <option key={t} value={t}>{t}</option>)}
                                     </select>
                                 )}
                             </label>
@@ -400,7 +445,7 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                                 <label className="block">
                                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Categoría</span>
                                     <select value={movForm.categoria} onChange={(e) => onMovFormChange({ categoria: e.target.value })} className="w-full mt-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm">
-                                        {CATS.map((c) => <option key={c} value={c}>{c}</option>)}
+                                        {categoriasDisponibles.map((c) => <option key={c} value={c}>{c}</option>)}
                                     </select>
                                 </label>
                             </>
@@ -555,6 +600,68 @@ export const PresupuestoBudget = ({ ownerId, userId }: Props) => {
                     <button onClick={descargarCSV} className="w-full flex items-center justify-center gap-2 bg-white border-2 border-[#f4f6f3] py-3 rounded-xl text-xs font-black uppercase tracking-wider text-[#17231d]">
                         <Download size={14} /> Descargar todo (CSV)
                     </button>
+                </div>
+            )}
+
+            {tab === 'catalogos' && (
+                <div className="space-y-4">
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Tiendas</p>
+                        <div className="flex gap-2">
+                            <input
+                                value={nuevaTienda}
+                                onChange={(e) => setNuevaTienda(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && agregarOpcion('tienda', nuevaTienda)}
+                                placeholder="Nombre de la tienda"
+                                className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm"
+                            />
+                            <button onClick={() => agregarOpcion('tienda', nuevaTienda)} disabled={savingCatalogo} aria-label="Agregar tienda" className="bg-[#14664a] text-white p-2.5 rounded-xl disabled:opacity-50">
+                                <Plus size={16} />
+                            </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {TIENDAS.slice(0, -1).map((t) => (
+                                <span key={t} className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f4f6f3] text-[#5d6b63]">{t}</span>
+                            ))}
+                            {customOptions.filter((o) => o.tipo === 'tienda').map((o) => (
+                                <span key={o.id} className="text-[11px] font-bold pl-2.5 pr-1.5 py-1 rounded-full bg-[#14664a]/10 text-[#14664a] flex items-center gap-1">
+                                    {o.nombre}
+                                    <button onClick={() => borrarOpcion(o.id)} aria-label="Quitar tienda" className="hover:text-red-500"><Trash2 size={12} /></button>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="bg-white border-2 border-[#f4f6f3] rounded-[1.5rem] p-4 space-y-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#5d6b63]">Categorías</p>
+                        <div className="flex gap-2">
+                            <input
+                                value={nuevaCategoria}
+                                onChange={(e) => setNuevaCategoria(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && agregarOpcion('categoria', nuevaCategoria)}
+                                placeholder="Nombre de la categoría"
+                                className="flex-1 bg-[#f4f6f3]/50 border-2 border-[#f4f6f3] rounded-xl px-3 py-2 text-sm"
+                            />
+                            <button onClick={() => agregarOpcion('categoria', nuevaCategoria)} disabled={savingCatalogo} aria-label="Agregar categoría" className="bg-[#14664a] text-white p-2.5 rounded-xl disabled:opacity-50">
+                                <Plus size={16} />
+                            </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {CATS.slice(0, -1).map((c) => (
+                                <span key={c} className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f4f6f3] text-[#5d6b63]">{c}</span>
+                            ))}
+                            {customOptions.filter((o) => o.tipo === 'categoria').map((o) => (
+                                <span key={o.id} className="text-[11px] font-bold pl-2.5 pr-1.5 py-1 rounded-full bg-[#14664a]/10 text-[#14664a] flex items-center gap-1">
+                                    {o.nombre}
+                                    <button onClick={() => borrarOpcion(o.id)} aria-label="Quitar categoría" className="hover:text-red-500"><Trash2 size={12} /></button>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+
+                    <p className="text-[11px] text-[#5d6b63]/70 leading-relaxed px-1">
+                        Las que aparecen en gris son las de siempre y no se pueden quitar. Las que agregues aquí aparecerán también en las listas de tienda y categoría al registrar movimientos.
+                    </p>
                 </div>
             )}
         </div>
